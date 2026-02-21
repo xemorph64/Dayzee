@@ -27,6 +27,11 @@ from rich import box
 
 console = Console()
 
+# Suppress loguru's default stderr handler so tool registration debug
+# messages don't pollute the smoke test output. Checks use try/except instead.
+from loguru import logger as _logger
+_logger.remove()  # remove default stderr handler
+
 CHECKS: list[tuple[str, str]] = []  # (label, status) filled in as we run
 
 
