@@ -14,9 +14,9 @@
   - `ollama pull qwen3:4b` (for router testing)
 - [ ] Benchmark each model: speed (tokens/sec), reasoning quality, tool-call format compliance
 - [ ] Choose primary model based on results
-- [ ] Set up Python project: `venv`, `pip install ollama chromadb rich prompt-toolkit loguru psutil`
-- [ ] Initialize git repo, create `.gitignore`
-- [ ] Create project folder structure (empty files with docstrings)
+- [x] Set up Python project: `venv`, `pip install ollama chromadb rich prompt-toolkit loguru psutil`
+- [x] Initialize git repo, create `.gitignore`
+- [x] Create project folder structure (empty files with docstrings)
 - [ ] Finalize `VISION.md`, `DECISIONS.md`, `ROADMAP.md` before first line of code
 
 **Deliverable:** `ollama run qwen3:8b` responds at acceptable speed; project skeleton exists in git.
