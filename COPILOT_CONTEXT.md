@@ -5,6 +5,18 @@
 
 ---
 
+## Starting a New AI Conversation?
+
+Paste these two files as your session bootstrap (~4K tokens total):
+
+| File | Purpose |
+|------|---------|
+| `.ai/MASTER_CONTEXT.md` | Full project summary — architecture, models, what's built, key gotchas |
+| `.ai/CURRENT_STATUS.md` | Current phase, next task, blockers, session-start checklist |
+| `COPILOT_CONTEXT.md` | This file — component map + Copilot prompt templates |
+
+---
+
 ## What This Project Is
 
 **Dayzee** is a local-first, privacy-respecting personal AI assistant — a JARVIS-style agent that runs entirely on local hardware with no cloud API calls.

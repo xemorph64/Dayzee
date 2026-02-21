@@ -1,0 +1,178 @@
+# Dayzee — Master Project Context
+> Feed this file to ANY new AI conversation. ~3K tokens. Replaces 100K+ of chat history.
+> **Last updated:** February 21, 2026 | **Phase:** 1 — Working Core (starting)
+
+---
+
+## What Is This?
+
+**Dayzee** — a local-first AI personal assistant built as a software student project.
+The goal: a JARVIS-style agent that runs entirely on local hardware, learns from usage,
+and can eventually improve itself.
+
+**Hardware:** i5-13th Gen CPU · RTX 4050 6GB VRAM · 24GB RAM · Windows 11
+
+---
+
+## Architecture (All Decided)
+
+```
+User (text/voice)
+    ↓
+Orchestrator — intent classification, routing, ReAct loop
+    ↓ routes to ↓
+[chat mode]  [reasoning mode]  [code mode]  [tools]
+    ↓                                          ↓
+    ←──────── Memory (context injection) ──────┘
+    ↓
+Security gate (tier check before every tool call)
+    ↓
+Response (streamed)
+```
+
+**Key choices:**
+- **Phase 1–2:** Custom Python agent loop (no LangGraph — keep it simple, learn the primitives)
+- **Phase 3+:** Migrate to LangGraph when `interrupt()` gates and state persistence are needed
+- **One model in Phase 1:** `qwen3:8b` handles chat + orchestration + reasoning + tool calls via mode switching
+- **Security in code, never in prompts** — tool tiers hardcoded, LLM cannot bypass them
+
+---
+
+## Tech Stack
+
+| Layer | Choice |
+|-------|--------|
+| Language | Python 3.11+ |
+| LLM inference | Ollama (localhost:11434) |
+| Primary model | `qwen3:8b` Q5_K_M |
+| Code model | `qwen2.5-coder:7b` |
+| Vector memory | ChromaDB (local) |
+| Episodic memory | SQLite |
+| Terminal UI | rich + prompt-toolkit |
+| Logging | loguru |
+
+---
+
+## Models (Phase 0 Benchmarks Confirmed)
+
+| Model | Speed | Reasoning | Tool JSON | Role |
+|-------|-------|-----------|-----------|------|
+| `qwen3:8b` | 23.4 t/s | ✓ | ✓ perfect | Primary — all roles in Phase 1 |
+| `qwen2.5-coder:7b` | 26.1 t/s | ✗ (expected) | ✓ perfect | Code specialist (Phase 3) |
+
+**⚠️ CRITICAL: Qwen3 thinking mode**
+```python
+# Thinking is ON by default in Ollama — a "hello" takes 15 seconds without this
+ollama.chat(model="qwen3:8b", ..., think=False)  # chat, tools, orchestration
+ollama.chat(model="qwen3:8b", ..., think=True)   # reasoning tasks only
+# qwen2.5-coder:7b does NOT support the think parameter — never pass it
+```
+
+**⚠️ Power plan:** Must be High Performance. Balanced = 2–6 t/s. High Performance = 23 t/s.
+
+---
+
+## Codebase — What Exists Now
+
+```
+core/config.py       ← FULLY IMPLEMENTED — DayzeeConfig, load_config(), save_config()
+tools/registry.py    ← FULLY IMPLEMENTED — @tool decorator, ToolRegistry, Tier enum
+
+core/brain.py        ← STUB (docstrings + NotImplementedError) — implement next
+core/orchestrator.py ← STUB
+tools/file_ops.py    ← STUB — read_file, write_file, list_dir (tiers: LOW/MEDIUM/LOW)
+tools/web_search.py  ← STUB — web_search (Tier.LOW, DuckDuckGo)
+tools/code_runner.py ← STUB — run_python (Tier.MEDIUM, sandboxed subprocess)
+tools/app_control.py ← STUB — open_app, close_app (both Tier.HIGH)
+tools/system_info.py ← STUB — get_system_info (Tier.LOW, psutil+pynvml)
+memory/conversation.py   ← STUB — SQLite episodic memory
+memory/vector_store.py   ← STUB — ChromaDB semantic memory
+security/permissions.py  ← STUB — PermissionGate, tier enforcement, audit log
+interfaces/cli.py    ← STUB — Rich REPL with streaming
+main.py              ← STUB — bootstrap + arg parsing
+```
+
+---
+
+## Security Model
+
+4 tiers, enforced in Python code (never in prompts):
+
+| Tier | Examples | Gate |
+|------|----------|------|
+| LOW (0) | read_file, web_search, system_info | Immediate |
+| MEDIUM (1) | write_file, run_python | Show + confirm |
+| HIGH (2) | open_app, close_app | PIN |
+| CRITICAL (3) | self-modification, delete_file | PIN + TOTP |
+
+`security/permissions.py` is never modified at runtime. Dayzee cannot change its own security rules.
+
+---
+
+## Key Decisions (ADR-001 to ADR-009)
+
+| # | Decision | Choice |
+|---|----------|--------|
+| 001 | Architecture | Multi-model specialists, not one 70B model |
+| 002 | Orchestration | Custom Python Phase 1-2 → LangGraph Phase 3+ |
+| 003 | Inference | Ollama local |
+| 004 | Security enforcement | In Python code, NEVER in prompts |
+| 005 | Self-modification | Tier CRITICAL + git-versioned |
+| 006 | Primary model | `qwen3:8b` (confirmed by benchmark) |
+| 007 | Memory | ChromaDB (semantic) + SQLite (episodic) |
+| 008 | Framework | Custom Python first, LangGraph Phase 3 |
+| 009 | Project memory | `.jarvis/` folder per project directory |
+
+Full ADR text: `docs/DECISIONS.md`
+
+---
+
+## Code Style Rules
+
+- Type hints on EVERYTHING
+- Docstrings on every class and public function
+- No hardcoded values — everything from `DayzeeConfig`
+- Never crash — return descriptive error strings from tools
+- All tool functions return `str` (LLM-readable)
+- `security/permissions.py` — NEVER suggest modifying this via AI
+
+---
+
+## Copilot / AI Usage
+
+**Always open in VS Code:**
+1. `.ai/MASTER_CONTEXT.md` (this file)
+2. `COPILOT_CONTEXT.md`
+3. `.ai/CURRENT_STATUS.md`
+4. The file you're building
+5. Files it depends on
+
+**Copilot Chat starter:**
+```
+Read @.ai/MASTER_CONTEXT.md and @COPILOT_CONTEXT.md.
+I'm building [component] for Dayzee.
+[specific request]
+```
+
+**Detailed daily workflow + verbatim Copilot prompts:** `docs/WORKFLOW.md`
+
+---
+
+## File Map
+
+| Need | File |
+|------|------|
+| Full architecture decisions | `docs/ARCHITECTURE.md` |
+| All ADRs (001–009) | `docs/DECISIONS.md` |
+| Phase plan with checkboxes | `docs/ROADMAP.md` |
+| Model benchmarks + Qwen3 notes | `docs/research/model-comparison.md` |
+| Hardware VRAM budgets | `docs/research/hardware-constraints.md` |
+| Component deep dives | `docs/components/*.md` |
+| Daily Copilot prompts | `docs/WORKFLOW.md` |
+| Copilot context | `COPILOT_CONTEXT.md` |
+| Raw brainstorm logs | `docs/brainstorming/session-0*.md` |
+| AI session summaries | `.ai/sessions/*.md` |
+
+---
+
+*This file is the session passport. Update when major decisions change or components complete.*

@@ -17,6 +17,28 @@
 
 ---
 
+## Starting a New AI Conversation
+
+Every time you open a new Copilot Chat or any AI tool, the context window is blank.
+These two files are your session passport:
+
+```
+1. Open .ai/MASTER_CONTEXT.md      ← paste into the chat
+2. Open .ai/CURRENT_STATUS.md      ← paste or paste the relevant section
+3. State today's goal              ← "I'm building core/brain.py today"
+```
+
+Typical opening message:
+```
+Read the files @.ai/MASTER_CONTEXT.md and @COPILOT_CONTEXT.md.
+I'm working on Dayzee, a local AI assistant.
+Today I want to implement core/brain.py. Here is the current stub: @core/brain.py
+```
+
+This costs ~4K tokens instead of 100K+. The model gets everything it needs.
+
+---
+
 ## Daily Session Structure
 
 **First 5 minutes — Plan:**
