@@ -8,18 +8,30 @@
 **Target: Days 1–3**
 **Goal: Environment ready, model chosen, skeleton in place**
 
-- [ ] Install Ollama and pull candidate models:
-  - `ollama pull qwen3:8b`
-  - `ollama pull qwen2.5-coder:7b`
-  - `ollama pull qwen3:4b` (for router testing)
-- [ ] Benchmark each model: speed (tokens/sec), reasoning quality, tool-call format compliance
-- [ ] Choose primary model based on results
+- [x] Install Ollama *(v0.16.2 — already installed)*
+- [x] Pull candidate models:
+  - [x] `ollama pull qwen3:8b` *(5.2 GB, 23.4 t/s, reasoning ✓, tool JSON ✓)*
+  - [x] `ollama pull qwen2.5-coder:7b` *(4.7 GB, 26.1 t/s, tool JSON ✓)*
+  - [ ] `ollama pull qwen3:4b` *(optional — skip if qwen3:8b is fast enough)*
+- [x] Benchmark each model: `python scripts/benchmark.py`
+- [x] Choose primary model based on results and update `dayzee.yaml`
+  - **Primary:** `qwen3:8b` — chat, reasoning, orchestration, tool calls
+  - **Code:** `qwen2.5-coder:7b` — code generation and debugging
 - [x] Set up Python project: `venv`, `pip install ollama chromadb rich prompt-toolkit loguru psutil`
 - [x] Initialize git repo, create `.gitignore`
 - [x] Create project folder structure (empty files with docstrings)
-- [ ] Finalize `VISION.md`, `DECISIONS.md`, `ROADMAP.md` before first line of code
+- [x] Finalize `VISION.md`, `DECISIONS.md`, `ROADMAP.md` before first line of code *(done)*
 
-**Deliverable:** `ollama run qwen3:8b` responds at acceptable speed; project skeleton exists in git.
+**✅ Phase 0 complete.** `qwen3:8b` confirmed: 23.4 t/s, reasoning ✓, tool JSON perfect.
+
+Key findings:
+- High Performance power plan required — Balanced halves GPU speed
+- Qwen3 has thinking ON by default in Ollama — pass `think=False` for chat/tools, `think=True` for reasoning
+
+**Scripts:**
+- `python scripts/benchmark.py` — full benchmark (speed + reasoning + tool calls)
+- `python scripts/benchmark.py --quick` — speed test only
+- `python scripts/smoke_test.py` — pre-session sanity check
 
 ---
 

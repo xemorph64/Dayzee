@@ -30,13 +30,23 @@ Qwen3 models released after the initial architecture session are now the top can
 | `qwen3:4b` Q8 | ~4 GB | ~50–60 t/s | Router / orchestrator role |
 | `qwen3:0.6b` Q8 | ~700 MB | ~120+ t/s | Ultra-fast classifier — if 4B feels too heavy for routing |
 
-**Key Qwen3 features:**
-- `/think` mode: forces chain-of-thought reasoning before answering (slower, more thorough)
-- `/nothink` mode: direct answer, fast (like Chat Specialist)
-- Excellent tool calling and structured output
+**Key Qwen3 features (confirmed via Phase 0 benchmarks):**
+- **Thinking mode is ON by default in Ollama** — the model silently runs a reasoning chain before responding. This makes "hello" take ~15 seconds if you don't control it.
+- **Control via `think` kwarg**, not `/think` text tokens: `ollama.chat(model=..., think=False)` or `think=True`. Prepending `/nothink` to the user message text does NOT reliably disable it in the Ollama Python client.
+- Excellent tool calling and structured output (temperature 0, `think=False`)
+- Strong reasoning with `think=True` — chain-of-thought runs internally, only final answer returned
 - Multilingual, strong code capabilities
 
-**Recommendation for Phase 1:** Start with `qwen3:8b` as the single model. Use `/think` when the Orchestrator flags a task as `deep_reasoning`, skip it for everything else. This avoids model swapping entirely until Phase 3 when the full specialist team is built.
+**Phase 0 benchmark results (Feb 2026, Dell + i5-13th Gen + RTX 4050 6GB, High Performance plan):**
+
+| Model | Speed (think=False) | Reasoning (think=True) | Tool JSON |
+|---|---|---|---|
+| `qwen3:8b` | 23.4 t/s | ✓ correct | ✓ perfect JSON |
+| `qwen2.5-coder:7b` | 26.1 t/s | ✗ (code model, expected) | ✓ perfect JSON |
+
+**⚠️ Power plan matters:** Balanced power plan cuts speed to ~2-6 t/s. Always run on High Performance when using Ollama.
+
+**Recommendation for Phase 1 (confirmed):** `qwen3:8b` as the single primary model. Pass `think=False` for chat, orchestration, and tool calls. Pass `think=True` for the Reasoner role. This avoids model swapping entirely until Phase 3.
 
 ---
 

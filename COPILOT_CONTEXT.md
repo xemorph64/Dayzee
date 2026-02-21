@@ -26,31 +26,34 @@ Dayzee uses a **multi-model specialist system** coordinated by a small always-re
 
 ```
 dayzee/
-├── main.py                     ← Entry point, simple agent loop
+├── main.py                     ← Entry point: bootstrap + REPL (stub)
+├── dayzee.yaml                 ← Config overrides (all commented = safe defaults)
 ├── core/
-│   ├── brain.py                ← Ollama LLM wrapper (streaming, mode-switching)
-│   ├── orchestrator.py         ← Intent classification + routing to specialists
-│   └── config.py               ← Central config (models, paths, settings)
+│   ├── config.py               ← IMPLEMENTED: DayzeeConfig, load_config(), save_config()
+│   ├── brain.py                ← stub: Ollama wrapper (streaming, /think mode)
+│   └── orchestrator.py        ← stub: intent classification + ReAct loop
 ├── tools/
-│   ├── registry.py             ← @tool decorator, ToolRegistry, risk tiers
-│   ├── file_tools.py           ← read_file, write_file, list_dir, search_files
-│   ├── shell_tools.py          ← run_command (sandboxed), run_powershell
-│   ├── git_tools.py            ← git status, diff, commit, log
-│   └── system_tools.py         ← psutil + pynvml system monitoring
+│   ├── registry.py             ← IMPLEMENTED: @tool decorator, ToolRegistry, Tier enum
+│   ├── file_ops.py             ← stub: read_file, write_file, list_dir
+│   ├── web_search.py           ← stub: DuckDuckGo search
+│   ├── code_runner.py          ← stub: run_python (sandboxed subprocess)
+│   ├── app_control.py          ← stub: open_app, close_app
+│   └── system_info.py          ← stub: get_system_info (psutil + pynvml)
 ├── memory/
-│   ├── vector_store.py         ← ChromaDB wrapper (semantic memory)
-│   ├── conversation.py         ← SQLite conversation history
-│   └── project_context.py      ← .jarvis/ folder per-project memory
+│   ├── conversation.py         ← stub: SQLite episodic memory
+│   └── vector_store.py         ← stub: ChromaDB semantic memory
 ├── security/
-│   ├── auth.py                 ← PIN, TOTP authentication
-│   └── permissions.py          ← Tier gate middleware (NEVER modify via LLM)
-├── self_improvement/
-│   ├── reflection.py           ← Periodic performance review + proposals
-│   └── modification.py         ← Gated self-modification toolchain
-└── interfaces/
-    ├── cli.py                  ← rich terminal UI with streaming
-    └── voice.py                ← Whisper STT + Piper TTS (Phase 4)
+│   └── permissions.py          ← stub: PermissionGate, audit log (NEVER modify via LLM)
+├── interfaces/
+│   └── cli.py                  ← stub: Rich terminal REPL with streaming
+├── scripts/
+│   ├── benchmark.py            ← Phase 0: model speed/reasoning/tool-call tests
+│   └── smoke_test.py           ← Pre-session sanity check
+└── tests/
+    └── __init__.py
 ```
+
+**Status key:** IMPLEMENTED = fully working code. stub = docstrings + `NotImplementedError`.
 
 ---
 
@@ -107,9 +110,35 @@ dayzee/
 
 ## Current Build Phase
 
-**Phase 0 → Phase 1** — Setting up and building the working core.
+**Phase 0 — ✅ COMPLETE**
 
-Phase 1 target: `python main.py` → chat with Dayzee in the terminal → it can read files and answer questions about them.
+**What was confirmed:**
+- ✅ venv + all Phase 1 deps installed (`ollama`, `chromadb`, `rich`, `loguru`, `psutil`, `pyyaml`, `duckduckgo-search`)
+- ✅ `qwen3:8b` pulled: **23.4 t/s**, reasoning ✓, tool JSON ✓ perfect
+- ✅ `qwen2.5-coder:7b` pulled: **26.1 t/s**, tool JSON ✓ perfect
+- ✅ `core/config.py` — fully implemented and tested
+- ✅ `tools/registry.py` — `@tool` decorator + `ToolRegistry` fully implemented
+- ✅ `scripts/benchmark.py` and `scripts/smoke_test.py` created and validated
+- ✅ Git repo initialised, all files committed
+
+**Critical Qwen3 finding (for brain.py):**
+```python
+# ❌ WRONG — thinking ON by default, makes simple response take 15+ seconds
+ollama.chat(model="qwen3:8b", messages=[...], stream=True)
+
+# ✅ CORRECT — always control think explicitly
+ollama.chat(model="qwen3:8b", messages=[...], stream=True, think=False)  # chat/tools
+ollama.chat(model="qwen3:8b", messages=[...], stream=True, think=True)   # reasoning
+
+# ⚠️ qwen2.5-coder:7b does NOT support think parameter — never pass it
+```
+
+**Power plan note:** Must be on High Performance. Balanced plan = 2-6 t/s instead of 23 t/s.
+
+**Now building (Phase 1):**
+- `core/brain.py` — implement `_connect()`, `chat()`, `think()`, `call_tool()`, `trim_history()`
+- `core/orchestrator.py` — implement `classify_intent()`, `run()`, `_react_loop()`
+- Then `interfaces/cli.py` → `main.py` → **first heartbeat**
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full phased plan.
 
