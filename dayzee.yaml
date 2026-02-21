@@ -1,0 +1,47 @@
+# dayzee.yaml — Dayzee configuration overrides
+#
+# This file is optional. Dayzee works with zero configuration.
+# Uncomment and edit any values you want to override from the defaults.
+#
+# Full schema is defined in core/config.py.
+
+# --- Ollama server ---
+# ollama_host: "http://localhost:11434"
+
+# --- Debug logging ---
+# debug: false
+
+# --- Model presets ---
+# model:
+#   chat:
+#     name: "qwen3:8b"
+#     temperature: 0.7
+#     context_length: 4096
+#     think: false
+#
+#   reason:
+#     name: "qwen3:8b"
+#     temperature: 0.3
+#     context_length: 8192
+#     think: true
+#
+#   code:
+#     name: "qwen2.5-coder:7b"
+#     temperature: 0.2
+#     context_length: 8192
+#
+#   tools:
+#     name: "qwen3:8b"
+#     temperature: 0.1
+#     context_length: 4096
+
+# --- File paths ---
+# paths:
+#   data_dir: "data"
+#   logs_dir: "data/logs"
+#   db_path: "data/db/dayzee.sqlite"
+
+# --- Security ---
+# security:
+#   require_confirm_above: 1   # 0=always, 1=MEDIUM+, 2=HIGH+, 3=CRITICAL only
+#   audit_log_path: "data/logs/audit.jsonl"

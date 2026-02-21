@@ -1,0 +1,126 @@
+"""
+security/permissions.py — Tier gate enforcement and audit logging.
+
+The PermissionGate is the single authority on whether a tool call is allowed.
+It is called by the ToolRegistry's execute() method before every tool run.
+
+Decision flow:
+  1. Look up the tool's declared tier.
+  2. If tier < require_confirm_above → ALLOW immediately.
+  3. If tier >= require_confirm_above → ASK the CLI to confirm.
+  4. If tier == CRITICAL → require PIN (+ TOTP when configured).
+  5. Write the decision to the audit log regardless of outcome.
+
+Security invariants:
+  - CRITICAL tools can NEVER be allowed without explicit CLI confirmation.
+  - This module is never modified at runtime (Dayzee self-modification is
+    Tier.CRITICAL and requires separate git-tracked change + restart).
+  - The audit log is append-only (never overwritten, never deleted by code).
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Optional
+
+from loguru import logger
+
+from core.config import DayzeeConfig
+from tools.registry import Tier
+
+
+class PermissionGate:
+    """Enforce tier-based access control before every tool execution.
+
+    Attributes:
+        config:          Root DayzeeConfig.
+        _confirm_fn:     Callable(prompt: str) -> bool — injected from CLI.
+        _pin_fn:         Callable() -> str — injected from CLI (PIN entry).
+        _audit_log_path: Path to the JSONL audit log.
+    """
+
+    def __init__(
+        self,
+        config: DayzeeConfig,
+        confirm_fn: Optional[Callable[[str], bool]] = None,
+        pin_fn: Optional[Callable[[], str]] = None,
+    ) -> None:
+        """Initialise the PermissionGate.
+
+        Args:
+            config:     Loaded DayzeeConfig.
+            confirm_fn: A callable that prompts the user for yes/no confirmation.
+                        If not provided, all MEDIUM+ tools are auto-denied.
+            pin_fn:     A callable that securely prompts for a PIN.
+                        If not provided, all CRITICAL tools are auto-denied.
+        """
+        self.config = config
+        self._confirm_fn = confirm_fn
+        self._pin_fn = pin_fn
+        self._audit_log_path = config.security.audit_log_path
+        self._audit_log_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # ------------------------------------------------------------------
+    # Public interface
+    # ------------------------------------------------------------------
+
+    def check(self, tool_name: str, tier: Tier, args: dict) -> bool:
+        """Determine whether a tool call is permitted.
+
+        Enforces the tier gate, prompts for confirmation/PIN as needed,
+        and writes an audit log entry regardless of the outcome.
+
+        Args:
+            tool_name: The name of the tool being invoked.
+            tier:      The tool's declared permission tier.
+            args:      The arguments that would be passed to the tool
+                       (logged for audit purposes).
+
+        Returns:
+            True if the call is permitted, False if it was denied.
+        """
+        raise NotImplementedError
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _write_audit(
+        self,
+        tool_name: str,
+        tier: Tier,
+        args: dict,
+        decision: str,
+        reason: str,
+    ) -> None:
+        """Append an audit record to the JSONL log file.
+
+        Audit records are append-only and never deleted by Dayzee code.
+
+        Args:
+            tool_name: Name of the tool.
+            tier:      Tool's permission tier.
+            args:      Arguments the tool was called with.
+            decision:  'ALLOW' or 'DENY'.
+            reason:    Human-readable reason for the decision.
+        """
+        record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "tool": tool_name,
+            "tier": tier.name,
+            "args": args,
+            "decision": decision,
+            "reason": reason,
+        }
+        with self._audit_log_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+
+    def _verify_pin(self) -> bool:
+        """Prompt for a PIN and verify it against the stored hash.
+
+        Returns:
+            True if the entered PIN is correct, False otherwise.
+        """
+        raise NotImplementedError

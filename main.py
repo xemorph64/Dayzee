@@ -1,0 +1,137 @@
+"""
+main.py — Dayzee entry point.
+
+Bootstraps everything and starts the interactive CLI session.
+
+Usage:
+    python main.py                   # Start interactive session
+    python main.py "your question"   # Single-shot mode (exits after response)
+    python main.py --debug           # Enable verbose debug logging
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from loguru import logger
+
+from core.config import load_config
+from core.brain import Brain
+from core.orchestrator import Orchestrator
+from tools.registry import ToolRegistry
+from tools import file_ops, web_search, code_runner, app_control, system_info  # noqa: F401 – registers tools
+from memory.conversation import ConversationMemory
+from interfaces.cli import CLI
+
+
+def parse_args() -> argparse.Namespace:
+    """Parse command-line arguments.
+
+    Returns:
+        Parsed argparse.Namespace with attributes:
+            query (str | None): Optional one-shot query string.
+            debug (bool):       Enable verbose debug logging.
+            config (str | None): Path to a custom config YAML file.
+    """
+    parser = argparse.ArgumentParser(
+        prog="dayzee",
+        description="Dayzee — your local AI assistant.",
+    )
+    parser.add_argument(
+        "query",
+        nargs="?",
+        default=None,
+        help="Optional: run a single query and exit.",
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Enable verbose debug logging.",
+    )
+    parser.add_argument(
+        "--config",
+        default=None,
+        help="Path to a custom dayzee.yaml config file.",
+    )
+    return parser.parse_args()
+
+
+def setup_logging(debug: bool) -> None:
+    """Configure loguru logging for the session.
+
+    Args:
+        debug: If True, show DEBUG-level messages to stderr.
+               If False, show WARNING and above only.
+    """
+    logger.remove()
+    level = "DEBUG" if debug else "WARNING"
+    logger.add(sys.stderr, level=level, colorize=True, format="{level}: {message}")
+    logger.add(
+        "data/logs/dayzee.log",
+        level="DEBUG",
+        rotation="10 MB",
+        retention="7 days",
+        compression="gz",
+    )
+
+
+def bootstrap(args: argparse.Namespace):
+    """Initialise all Dayzee components and wire them together.
+
+    Args:
+        args: Parsed CLI arguments.
+
+    Returns:
+        Tuple of (CLI, Orchestrator) ready to run.
+    """
+    from pathlib import Path
+
+    # Config
+    config_path = Path(args.config) if args.config else None
+    cfg = load_config(config_path)
+    if args.debug:
+        cfg.debug = True
+
+    # Ensure data directories exist
+    cfg.paths.ensure_dirs()
+
+    # LLM interface
+    brain = Brain(cfg)
+
+    # Tool registry (tools were auto-registered at import time above)
+    tools = ToolRegistry(cfg)
+
+    # Memory
+    memory = ConversationMemory(cfg)
+
+    # Orchestrator
+    orchestrator = Orchestrator(cfg, brain)
+    orchestrator.set_tools(tools)
+    orchestrator.set_memory(memory)
+
+    # CLI
+    cli = CLI(cfg, orchestrator)
+
+    return cli, orchestrator
+
+
+def main() -> None:
+    """Entry point — parse args, bootstrap, and run."""
+    args = parse_args()
+    setup_logging(args.debug)
+
+    cli, orchestrator = bootstrap(args)
+
+    if args.query:
+        # Single-shot mode: print response and exit
+        for token in orchestrator.run(args.query):
+            print(token, end="", flush=True)
+        print()  # newline after streaming output
+    else:
+        # Interactive mode
+        cli.run()
+
+
+if __name__ == "__main__":
+    main()

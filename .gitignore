@@ -1,0 +1,62 @@
+# Dayzee — git ignore rules
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.whl
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.env
+
+# Runtime data
+data/
+*.sqlite
+*.sqlite3
+*.db
+
+# Logs
+*.log
+*.jsonl
+
+# ChromaDB
+chroma/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+~$*
+.idea/
+.vscode/settings.json
+
+# Project-aware memory (personal session data — not committed by default)
+# To commit project_profile.json for portability, remove the next line:
+.jarvis/
+
+# Secrets (never commit these)
+*.pem
+*.key
+*.totp
+.env.local
+secrets.yaml

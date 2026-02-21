@@ -1,0 +1,177 @@
+# Roadmap — Phased Development Plan
+
+> Building from a working core outward — each phase delivers a usable milestone.
+
+---
+
+## Phase 0 — Setup & Benchmarking
+**Target: Days 1–3**
+**Goal: Environment ready, model chosen, skeleton in place**
+
+- [ ] Install Ollama and pull candidate models:
+  - `ollama pull qwen3:8b`
+  - `ollama pull qwen2.5-coder:7b`
+  - `ollama pull qwen3:4b` (for router testing)
+- [ ] Benchmark each model: speed (tokens/sec), reasoning quality, tool-call format compliance
+- [ ] Choose primary model based on results
+- [ ] Set up Python project: `venv`, `pip install ollama chromadb rich prompt-toolkit loguru psutil`
+- [ ] Initialize git repo, create `.gitignore`
+- [ ] Create project folder structure (empty files with docstrings)
+- [ ] Finalize `VISION.md`, `DECISIONS.md`, `ROADMAP.md` before first line of code
+
+**Deliverable:** `ollama run qwen3:8b` responds at acceptable speed; project skeleton exists in git.
+
+---
+
+## Phase 1 — Working Core
+**Target: Days 4–10**
+**Goal: Dayzee lives in the terminal and can read files and run code**
+
+> **Note:** Phase 1 uses custom Python for the agent loop — no LangGraph yet. LangGraph is introduced in Phase 3 when multi-step planning and `interrupt()` gates are needed. Start simple, upgrade when complexity demands it. *(See ADR-008.)*
+
+- [ ] Set up Ollama with initial models:
+  - Orchestrator/Chat: `qwen3:8b` (primary — handles both routing and responses in Phase 1)
+  - Code: `qwen2.5-coder:7b`
+- [ ] Build simple custom Python agent loop (no LangGraph): `core/orchestrator.py`
+- [ ] Implement 5 starter tools:
+  - Web search (DuckDuckGo)
+  - File read / write
+  - Run code (sandboxed subprocess)
+  - Open app by name
+  - System info (CPU, RAM, GPU via psutil + pynvml)
+- [ ] Text interface: `rich`-based terminal UI with streaming
+- [ ] Add Reasoner (`qwen2.5:14b-q4_K_M`) — loaded on demand, not always resident
+
+**First heartbeat test (Day 3 target):**
+```bash
+python main.py
+# you: read main.py and explain what it does
+# 🤖 Dayzee: [reads the file and explains it]
+```
+If this works: first heartbeat confirmed. Everything after is iteration.
+
+**Deliverable:** Chat with Dayzee, it can read files, answer questions about them, and run sandboxed code.
+
+---
+
+## Phase 2 — Voice + Security
+**Target: 1–2 weeks**
+**Goal: Talk to Dayzee, and it handles dangerous actions safely**
+
+- [ ] STT: `faster-whisper` (medium model) + Silero VAD
+- [ ] TTS: Piper TTS or Kokoro (sentence-by-sentence streaming)
+- [ ] Wake word: `openwakeword` (custom "Hey Dayzee" trigger)
+- [ ] Tiered permission system:
+  - All tools declare `tier: int` statically
+  - LangGraph middleware intercepts calls and gates by tier
+  - `interrupt()` for Tier 2+ → user confirm prompt
+  - Secondary auth (PIN / TOTP) for Tier 3
+- [ ] Windows Credential Manager integration (`keyring`)
+- [ ] Append-only SQLite audit log for all tool calls
+
+**Deliverable:** "Hey Dayzee" → speaks back to you; destructive actions always prompt for confirmation.
+
+---
+
+## Phase 3 — Memory + Project Awareness
+**Target: 1 week**
+**Goal: Dayzee remembers you and understands your projects**
+
+- [ ] **Migrate agent loop to LangGraph** (enables `interrupt()` for security gates, state persistence, streaming)
+- [ ] ChromaDB setup for semantic memory
+  - Index personal documents, notes, codebase on request
+  - Relevance-based retrieval injected into context before each call
+- [ ] Long-term episodic memory via LangGraph SQLite checkpointer
+  - Past conversations searchable by date, topic, keyword
+- [ ] "Remember that I prefer..." type commands
+- [ ] User preference model: tone, verbosity, code style preferences
+- [ ] **Index Dayzee's own source code into ChromaDB** (enables self-awareness)
+- [ ] **`.jarvis/` project context system** *(see ADR-009)*:
+  - Auto-detect project type and stack when entering a project directory
+  - Store project-specific memory in `.jarvis/` folder
+  - `project_profile.json`, `session_history.json`, `known_issues.md`, `todo.md`
+  - Project-aware greeting: stack, last session, open issues, failing tests
+
+**Deliverable:** Dayzee knows what you told it last week; walks into a project directory and immediately knows the context.
+
+---
+
+## Phase 4 — Self-Improvement Engine
+**Target: 1–2 weeks**
+**Goal: Dayzee can understand and improve itself**
+
+- [ ] Self-code retrieval: RAG queries against own indexed source
+- [ ] Reflection cycle: after every N interactions, review performance logs
+- [ ] Improvement proposals: structured diff + reasoning, queued for approval
+- [ ] Tier 3 gated self-modification toolchain:
+  - Backup original file
+  - Apply diff
+  - Git commit with AI-written message
+  - Re-index modified file into ChromaDB
+- [ ] Rollback tool: "revert to yesterday's version" (Tier 2)
+- [ ] Self-model document: living markdown of strengths, weaknesses, preferences
+- [ ] Explicit feedback collection: 👍 / 👎 / ✏️ on responses
+
+**Deliverable:** "You're too verbose — fix that" → Dayzee proposes a system prompt edit → you approve → it applies it.
+
+---
+
+## Phase 5 — Rich Tool Ecosystem
+**Target: Ongoing**
+**Goal: Dayzee can actually run your day**
+
+- [ ] Full Windows automation suite (`pywinauto`, `pyautogui`, `win32api`, `win32com`)
+- [ ] Calendar integration (CalDAV or Google Calendar API)
+- [ ] Email (IMAP/SMTP, send with Tier 2 confirmation)
+- [ ] Browser control (Playwright or SeleniumBase)
+- [ ] Spotify / media control
+- [ ] System monitoring dashboard with proactive alerts (high CPU, thermals, disk)
+- [ ] Vision Module (`LLaVA-v1.6` or `Moondream2`) for screenshot understanding
+- [ ] Spawn sub-agents for complex multi-step tasks
+- [ ] VS Code extension for native IDE integration (longer term)
+
+---
+
+## Phase 6 — Personalization & Fine-Tuning
+**Target: After 2–3 months of daily use**
+**Goal: Dayzee is genuinely yours**
+
+- [ ] Curate collected approved interactions into training set (~500+ examples)
+- [ ] Fine-tune `qwen2.5:7b` base with QLoRA using Unsloth:
+  - Your response style and length preferences
+  - Your codebase conventions
+  - Common workflow patterns
+- [ ] Export fine-tuned weights as GGUF → deploy as custom Ollama model
+- [ ] A/B test: fine-tuned vs base model on your actual tasks
+- [ ] Iterate: collect more data → re-fine-tune every few months
+- [ ] DPO/RLHF on preference pairs (👍 vs 👎'd responses)
+
+**Deliverable:** Dayzee's "Chat" specialist is a model trained on you — responses feel native to how you actually think.
+
+---
+
+## Hardware Upgrade Path
+
+| When | Upgrade | Impact |
+|------|---------|--------|
+| Now | 24 GB RAM + RTX 4050 6 GB | 7B–8B in VRAM, 14B hybrid |
+| ~6 months | 64 GB RAM | Unlock Llama 3.3 70B Q4_K_M (3–6 t/s but significantly smarter Reasoner) |
+| ~6 months | 64 GB RAM | Fine-tune 14B model locally |
+
+---
+
+## Open Questions Blocking Progress
+
+| Question | Why it Matters | Status |
+|----------|---------------|--------|
+| Wake word: "Dayzee" or something else? | Affects openwakeword training | ⬜ Undecided |
+| Primary interface: web UI vs terminal vs both? | Scope for Phase 1 | ⬜ Undecided |
+| Proactive monitoring: on or off by default? | Scope and battery/CPU impact | ⬜ Undecided |
+| Internet policy: local-only or allow web search? | Privacy tradeoff | ⬜ Undecided |
+| VS Code extension: Phase 5 or earlier? | Development tool priority | ⬜ Undecided |
+
+See [DECISIONS.md](DECISIONS.md) for decisions that have already been made.
+
+---
+
+*Last updated: February 2026*

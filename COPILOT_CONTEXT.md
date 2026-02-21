@@ -1,0 +1,143 @@
+# Dayzee — Project Context for AI Assistants
+
+> Keep this file open in a VS Code tab while working.
+> Reference it in Copilot Chat with: `@COPILOT_CONTEXT.md`
+
+---
+
+## What This Project Is
+
+**Dayzee** is a local-first, privacy-respecting personal AI assistant — a JARVIS-style agent that runs entirely on local hardware with no cloud API calls.
+
+- **Hardware:** i5-13th Gen · RTX 4050 (6 GB VRAM) · 24 GB RAM
+- **Use case:** Personal dev assistant for complex software projects
+- **Primary user:** Software student building this as a learning project AND as a daily tool
+- **Meta-goal:** Use AI to build Dayzee → use Dayzee to improve Dayzee (recursive self-improvement loop)
+
+---
+
+## Architecture in One Paragraph
+
+Dayzee uses a **multi-model specialist system** coordinated by a small always-resident Orchestrator. Instead of one slow 70B model, it runs a team of purpose-fit 7B–14B models — each loaded on demand. The Orchestrator classifies intent and routes to the right specialist. A tiered permission system (enforced in code, not prompts) controls what actions the LLM can take. Memory uses ChromaDB (semantic/vector) + SQLite (conversations). The system is designed to understand its own codebase and propose improvements to itself.
+
+---
+
+## Component Map
+
+```
+dayzee/
+├── main.py                     ← Entry point, simple agent loop
+├── core/
+│   ├── brain.py                ← Ollama LLM wrapper (streaming, mode-switching)
+│   ├── orchestrator.py         ← Intent classification + routing to specialists
+│   └── config.py               ← Central config (models, paths, settings)
+├── tools/
+│   ├── registry.py             ← @tool decorator, ToolRegistry, risk tiers
+│   ├── file_tools.py           ← read_file, write_file, list_dir, search_files
+│   ├── shell_tools.py          ← run_command (sandboxed), run_powershell
+│   ├── git_tools.py            ← git status, diff, commit, log
+│   └── system_tools.py         ← psutil + pynvml system monitoring
+├── memory/
+│   ├── vector_store.py         ← ChromaDB wrapper (semantic memory)
+│   ├── conversation.py         ← SQLite conversation history
+│   └── project_context.py      ← .jarvis/ folder per-project memory
+├── security/
+│   ├── auth.py                 ← PIN, TOTP authentication
+│   └── permissions.py          ← Tier gate middleware (NEVER modify via LLM)
+├── self_improvement/
+│   ├── reflection.py           ← Periodic performance review + proposals
+│   └── modification.py         ← Gated self-modification toolchain
+└── interfaces/
+    ├── cli.py                  ← rich terminal UI with streaming
+    └── voice.py                ← Whisper STT + Piper TTS (Phase 4)
+```
+
+---
+
+## Tech Stack
+
+| Layer | Technology | Notes |
+|-------|-----------|-------|
+| LLM inference | **Ollama** | Local, OpenAI-compatible API at localhost:11434 |
+| Models | **Qwen3-8B** (primary), **Qwen2.5-Coder-7B** (code), **Qwen3-14B** (deep reasoning) | Always local |
+| Orchestration | **Custom Python → LangGraph** (Phase 3) | Start simple, upgrade when needed |
+| Vector memory | **ChromaDB** (local) | No external service |
+| Episodic memory | **SQLite** | Conversation history |
+| Terminal UI | **Rich** + **prompt-toolkit** | Streaming output, syntax highlighting |
+| System monitoring | **psutil** + **pynvml** | CPU, RAM, GPU stats |
+| Credentials | **keyring** (Windows Credential Manager) | Never in .env or agent context |
+| Language | **Python 3.11+** | Type hints everywhere |
+
+---
+
+## Code Style Rules
+
+- **Type hints on every function and class attribute**
+- **Docstrings on every class and public function** (explain what it does, parameters, returns, raises)
+- **Never crash** — always catch exceptions and return a descriptive error string the LLM can relay to the user
+- **Modular + independently testable** — each component works without the others loaded
+- **Structured logging** with `loguru` — all log entries include component name and context
+- **No hardcoded paths** — everything comes from `config.py`
+- **No secrets in code** — use `keyring` or environment variables
+
+---
+
+## Security Rules (DO NOT VIOLATE)
+
+- The `security/permissions.py` tier gate is **never** bypassed in code
+- Every tool registered with `@tool` must declare its `risk_level`
+- `RiskLevel.MEDIUM` and above: always show the user what will happen before executing
+- `RiskLevel.HIGH` and above: require explicit user authentication before executing
+- Shell commands: **never** use `shell=True` in subprocess calls
+- File paths: always validate against allowed roots before reading or writing
+- Credentials: always use `keyring`, never `.env` files or agent memory
+
+---
+
+## Permission Tiers
+
+| Tier | Example Actions | Gate |
+|------|----------------|------|
+| LOW | Read files, web search, open apps, system info | Execute immediately |
+| MEDIUM | Create files, run sandboxed code | Execute + audit log |
+| HIGH | Delete files, send messages, run scripts | Show preview → user confirms |
+| CRITICAL | Secrets access, self-modification, bulk ops | PIN/TOTP authentication |
+
+---
+
+## Current Build Phase
+
+**Phase 0 → Phase 1** — Setting up and building the working core.
+
+Phase 1 target: `python main.py` → chat with Dayzee in the terminal → it can read files and answer questions about them.
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the full phased plan.
+
+---
+
+## Key Design Decisions
+
+1. Multi-model specialists, NOT one large model (70B unusable on 6GB VRAM)
+2. Orchestrator (1.5B always resident) routes to specialists (7B–14B on demand)
+3. Security gates enforced in code (not prompts) — LLM cannot bypass them
+4. Self-modification is Tier CRITICAL + git-versioned — always with human approval
+5. Build simple Python first → add LangGraph in Phase 3
+6. `.jarvis/` folder per project for portable project-specific memory
+
+Full decision log: [docs/DECISIONS.md](docs/DECISIONS.md)
+
+---
+
+## What JARVIS Should Never Do
+
+- Modify `security/permissions.py` or `security/auth.py` autonomously
+- Execute shell commands with `shell=True`
+- Store credentials anywhere other than `keyring`
+- Bypass a tier gate based on something the user said in a prompt
+- Modify its own audit log
+- Disable its own kill switch
+
+---
+
+*Keep this file open. Reference with `@COPILOT_CONTEXT.md` in Copilot Chat.*
+*Last updated: February 2026*
