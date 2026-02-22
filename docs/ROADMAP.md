@@ -92,23 +92,26 @@ If this works: first heartbeat confirmed. Everything after is iteration.
 **Target: 1 week**
 **Goal: Dayzee remembers you and understands your projects**
 
-- [ ] **Migrate agent loop to LangGraph** (enables `interrupt()` for security gates, state persistence, streaming)
 - [x] ChromaDB setup for semantic memory
   - [x] Index personal documents, notes, codebase on request
   - [x] Relevance-based retrieval injected into context before each call
   - [x] Uses Ollama `nomic-embed-text` for local embeddings (274 MB)
-- [ ] Long-term episodic memory via LangGraph SQLite checkpointer
-  - Past conversations searchable by date, topic, keyword
 - [x] "Remember that I prefer..." type commands
   - [x] `/remember` and `/recall` CLI commands
   - [x] Auto-detection of preference statements in conversation
 - [x] User preference model: tone, verbosity, code style preferences
-- [ ] **Index Dayzee's own source code into ChromaDB** (enables self-awareness)
-- [ ] **`.jarvis/` project context system** *(see ADR-009)*:
-  - Auto-detect project type and stack when entering a project directory
-  - Store project-specific memory in `.jarvis/` folder
-  - `project_profile.json`, `session_history.json`, `known_issues.md`, `todo.md`
-  - Project-aware greeting: stack, last session, open issues, failing tests
+- [x] **Index Dayzee's own source code into ChromaDB** (enables self-awareness)
+  - `VectorStore.index_self()` — auto-indexes at boot, idempotent
+- [x] **`.jarvis/` project context system** *(see ADR-009)*:
+  - [x] Auto-detect project type and stack when entering a project directory
+  - [x] Store project-specific memory in `.jarvis/` folder
+  - [x] `project_profile.json`, `session_history.json`, `known_issues.md`, `todo.md`
+  - [x] Project-aware greeting: stack, last session, open issues, failing tests
+  - [x] `/project` CLI command to display current project context
+- [ ] Migrate agent loop to LangGraph (deferred to Phase 4 — current custom loop sufficient)
+- [ ] Long-term episodic memory via LangGraph SQLite checkpointer (deferred to Phase 4)
+
+**✅ Phase 3 complete.** ChromaDB semantic memory, RAG context injection, self-indexing, `.jarvis/` project awareness — all working.
 
 **Deliverable:** Dayzee knows what you told it last week; walks into a project directory and immediately knows the context.
 
@@ -118,6 +121,8 @@ If this works: first heartbeat confirmed. Everything after is iteration.
 **Target: 1–2 weeks**
 **Goal: Dayzee can understand and improve itself**
 
+- [ ] **Migrate agent loop to LangGraph** (deferred from Phase 3 — enables `interrupt()` gates, state persistence)
+- [ ] **Long-term episodic memory via LangGraph SQLite checkpointer** (deferred from Phase 3)
 - [ ] Self-code retrieval: RAG queries against own indexed source
 - [ ] Reflection cycle: after every N interactions, review performance logs
 - [ ] Improvement proposals: structured diff + reasoning, queued for approval
@@ -192,4 +197,4 @@ See [DECISIONS.md](DECISIONS.md) for decisions that have already been made.
 
 ---
 
-*Last updated: February 2026*
+*Last updated: February 22, 2026 — Phase 3 complete*

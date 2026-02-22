@@ -164,6 +164,23 @@ Read @.ai/MASTER_CONTEXT.md and @COPILOT_CONTEXT.md.
 I'm building [component] for Dayzee.
 [specific request]
 ```
+## Reference Projects (Study, Don't Fork)
+- OpenClaw: [what I learned from it]
+- Open Interpreter: [what I learned from it]  
+- Aider: [what I learned from it]
+- Pattern: Study → Note patterns → Build my own informed version
+
+## Why Building From Scratch
+- 100% understanding of codebase (needed for self-improvement)
+- Architecture perfectly fits my hardware + needs
+- Copilot works better with clean code I wrote
+- Massive learning value as a student
+- JARVIS can modify code it understands
+
+Add new file: .ai/research/codebase-studies.md
+- Notes from reading each reference project
+- Patterns to steal (with attribution)
+- Anti-patterns to avoid
 
 **Detailed daily workflow + verbatim Copilot prompts:** `docs/WORKFLOW.md`
 
