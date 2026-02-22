@@ -142,7 +142,7 @@ class CLI:
             # Inline feedback hint
             if self._feedback_store is not None and self._last_response:
                 self._console.print(
-                    "[dim]  Rate: [green]\ud83d\udc4d /up[/green]  [red]\ud83d\udc4e /down[/red]  [yellow]\u270f\ufe0f /edit <correction>[/yellow]  (or just type next message)[/dim]"
+                    "[dim]  Rate: [green]+1 /up[/green]  [red]-1 /down[/red]  [yellow]edit /edit <correction>[/yellow]  (or just type next message)[/dim]"
                 )
 
             # Tick the reflection engine (may trigger auto-reflection)
@@ -150,7 +150,7 @@ class CLI:
                 proposals = self._reflection_engine.tick()
                 if proposals:
                     self._console.print(
-                        f"\n[bold magenta]\ud83d\udca1 Reflection complete \u2014 {len(proposals)} improvement proposal(s) generated.[/bold magenta]"
+                        f"\n[bold magenta]Reflection complete \u2014 {len(proposals)} improvement proposal(s) generated.[/bold magenta]"
                     )
                     self._console.print("[dim]  Use /proposals to review, /approve N or /reject N.[/dim]")
 
