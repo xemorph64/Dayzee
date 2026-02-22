@@ -50,11 +50,13 @@ BANNER = r"""
 """
 
 SLASH_COMMANDS = {
-    "/help":    "Show this help message.",
-    "/history": "Display recent conversation history.",
-    "/clear":   "Clear the terminal screen.",
-    "/debug":   "Toggle debug logging output.",
-    "/quit":    "Exit Dayzee.",
+    "/help":     "Show this help message.",
+    "/history":  "Display recent conversation history.",
+    "/remember": "Save a note to long-term memory.  Usage: /remember <text>",
+    "/recall":   "Search long-term memory.  Usage: /recall <query>",
+    "/clear":    "Clear the terminal screen.",
+    "/debug":    "Toggle debug logging output.",
+    "/quit":     "Exit Dayzee.",
 }
 
 
@@ -78,6 +80,7 @@ class CLI:
         self.orchestrator = orchestrator
         self._debug = config.debug
         self._console = Console(highlight=False)
+        self._vector_store = None  # Set after bootstrap via set_vector_store()
 
     # ------------------------------------------------------------------
     # Public interface
@@ -195,7 +198,20 @@ class CLI:
             self._console.print("[dim]Bye![/dim]")
             raise SystemExit(0)
         elif cmd == "/history":
-            self.print_system("(history not yet wired to memory — coming in Phase 3)")
+            self._show_history()
+        elif cmd == "/remember":
+            # Everything after '/remember ' is the note text
+            rest = command.strip()[len("/remember"):].strip()
+            if rest:
+                self._remember(rest)
+            else:
+                self.print_system("Usage: /remember <text to save>")
+        elif cmd == "/recall":
+            rest = command.strip()[len("/recall"):].strip()
+            if rest:
+                self._recall(rest)
+            else:
+                self.print_system("Usage: /recall <search query>")
         else:
             return False
         return True
@@ -208,3 +224,61 @@ class CLI:
         for cmd, description in SLASH_COMMANDS.items():
             table.add_row(cmd, description)
         self._console.print(table)
+
+    def _show_history(self) -> None:
+        """Display recent conversation history from ConversationMemory."""
+        mem = self.orchestrator._memory
+        if mem is None:
+            self.print_system("Memory is not available.")
+            return
+
+        recent = mem.get_recent(n=20)
+        if not recent:
+            self.print_system("No conversation history yet.")
+            return
+
+        table = Table(title="Recent History", show_header=True, header_style="bold cyan")
+        table.add_column("#", style="dim", width=4)
+        table.add_column("Role", style="bold", width=10)
+        table.add_column("Content", overflow="fold")
+        for idx, msg in enumerate(recent, 1):
+            role_style = "green" if msg["role"] == "user" else "blue"
+            content = msg["content"][:120] + ("…" if len(msg["content"]) > 120 else "")
+            table.add_row(str(idx), f"[{role_style}]{msg['role']}[/{role_style}]", content)
+        self._console.print(table)
+
+    def _remember(self, text: str) -> None:
+        """Save a user note to the vector store (user_notes collection)."""
+        if self._vector_store is None:
+            self.print_system("Vector store is not available.")
+            return
+
+        doc_id = self._vector_store.add("user_notes", text, metadata={"source": "user_command"})
+        self._console.print(f"[green]✓ Remembered[/green] [dim](id: {doc_id})[/dim]")
+
+    def _recall(self, query: str) -> None:
+        """Search the vector store for relevant memories."""
+        if self._vector_store is None:
+            self.print_system("Vector store is not available.")
+            return
+
+        results = self._vector_store.search("user_notes", query, n=5)
+        if not results:
+            self.print_system("No matching memories found.")
+            return
+
+        table = Table(title="Recalled Memories", show_header=True, header_style="bold cyan")
+        table.add_column("#", style="dim", width=4)
+        table.add_column("Memory", overflow="fold")
+        table.add_column("Distance", style="dim", width=10, justify="right")
+        for idx, r in enumerate(results, 1):
+            table.add_row(str(idx), r["text"], f"{r['distance']:.3f}")
+        self._console.print(table)
+
+    def set_vector_store(self, vector_store) -> None:
+        """Attach a VectorStore for /remember and /recall commands.
+
+        Args:
+            vector_store: A VectorStore instance from memory/vector_store.py.
+        """
+        self._vector_store = vector_store

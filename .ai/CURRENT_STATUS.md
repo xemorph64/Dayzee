@@ -1,13 +1,61 @@
 # Current Status
 > Update this after EVERY work session. ~5 minutes. Saves hours of re-explaining.
 
-**Date:** February 22, 2026 (Session 2)
-**Phase:** 2 — Security & Voice
-**Status: Phase 2 IN PROGRESS — Security ✅  |  Reasoner ✅  |  Voice ✅ (STT+TTS)  |  Wake word ⬜**
+**Date:** February 22, 2026 (Session 3)
+**Phase:** 3 — Memory + Project Awareness
+**Status: Phase 3 IN PROGRESS — ChromaDB ✅  |  RAG ✅  |  /remember + /recall ✅  |  Preferences ✅  |  .jarvis/ ⬜**
 
 ---
 
-## ✅ Just Completed (Phase 2 — Security + Reasoner)
+## ✅ Just Completed (Phase 3 — Memory + Project Awareness)
+
+### ChromaDB Semantic Memory (`memory/vector_store.py`)
+- **Fully implemented & tested** — all methods working
+  - `add(collection, text, doc_id, metadata)` → upsert with auto-generated hash ID
+  - `search(collection, query, n=5)` → semantic similarity search, returns `[{text, metadata, distance}]`
+  - `delete(collection, doc_id)` → remove by ID
+  - `count(collection)` → document count
+  - `index_directory(collection, directory, glob)` → chunk files (~1200 chars, 200 overlap) and index
+- Three collections: `dayzee_docs`, `user_notes`, `project_files`
+- Uses **Ollama's `nomic-embed-text`** model for local embeddings (no internet needed after initial pull)
+- ChromaDB persistent storage at `data/chromadb/`
+
+### RAG Context Injection (`core/orchestrator.py`)
+- `_retrieve_rag_context(user_input)` — searches `user_notes` + `project_files` collections
+- Injects relevant snippets (distance < 1.5) as context prefix before LLM call
+- Format: "Relevant context from memory (use if helpful, ignore if not): ..."
+
+### /remember and /recall Commands (`interfaces/cli.py`)
+- `/remember <text>` → saves note to `user_notes` collection in vector store
+- `/recall <query>` → semantic search of `user_notes`, displays results in Rich table
+- `/history` → now shows actual conversation history from ConversationMemory (was placeholder)
+
+### User Preferences Auto-Detection (`core/orchestrator.py`)
+- `_detect_and_store_preference(user_input)` — triggers on phrases like:
+  - "remember that", "I prefer", "my favorite", "please always", "default to", etc.
+- Auto-stores as `user_notes` with `{"source": "preference", "type": "auto_detected"}`
+- Retrieved via RAG during future conversations
+
+### Bootstrap Wiring (`main.py`)
+- `VectorStore` created in `bootstrap()` and injected into both:
+  - `orchestrator.set_vector_store(vector_store)` → RAG context
+  - `cli.set_vector_store(vector_store)` → /remember + /recall commands
+
+### Tests
+- **All 7 Phase 3 tests passed:**
+  - VectorStore init ✅
+  - add() ✅
+  - count() ✅
+  - search() ✅
+  - delete() ✅
+  - index_directory() (44 chunks from core/) ✅
+  - search indexed code (found orchestrator.py for "classify intent") ✅
+  - Orchestrator.set_vector_store() wiring ✅
+- Existing smoke test: all 6 checks pass ✅
+
+---
+
+## ✅ Previously Completed
 
 ### Security / Permission Gate
 - `security/permissions.py` — **fully implemented & tested**
@@ -75,15 +123,21 @@
 
 ## 🔨 In Progress
 
-Phase 2 wake word — `openwakeword` for "Hey Dayzee" trigger (optional).
+Phase 3 remaining:
+- `.jarvis/` project context system (auto-detect project type, store project-specific memory)
+- Index Dayzee's own source into `dayzee_docs` at startup (optional auto-index)
+
+Phase 2 deferred:
+- Wake word — `openwakeword` for "Hey Dayzee" trigger (optional)
 
 ---
 
-## ⏳ Queue (Phase 2 remaining + Phase 3)
+## ⏳ Queue (Phase 3 remaining + Phase 4)
 
-1. Wake word — `openwakeword` (Phase 2 optional)
-2. `memory/vector_store.py` — ChromaDB semantic memory (Phase 3)
-5. LangGraph migration (Phase 3)
+1. `.jarvis/` project context system (Phase 3)
+2. Auto-index Dayzee source at first boot (Phase 3)
+3. LangGraph migration (Phase 3/4 — when `interrupt()` needed)
+4. Self-improvement engine (Phase 4)
 
 ---
 
@@ -100,6 +154,7 @@ None.
 - `qwen3:14b` at 4.9 t/s is usable but slow — hybrid CPU+GPU offload; High Performance power plan required
 - `duckduckgo_search` package renamed to `ddgs` — use `from ddgs import DDGS`
 - `keyring` package required for CRITICAL tier PIN storage (`pip install keyring`)
+- `nomic-embed-text` model required for ChromaDB embeddings (`ollama pull nomic-embed-text`, 274 MB)
 
 ---
 
@@ -108,6 +163,7 @@ None.
 - *Feb 21: Phase 0 complete. Benchmark confirmed qwen3:8b. think=False finding was key.*
 - *Feb 22 (S1): Phase 1 working core complete. First heartbeat + all 5 tools tested.*
 - *Feb 22 (S2): Phase 2 security fully implemented. qwen3:14b pulled & benchmarked (4.9/7.6 t/s). PermissionGate wired in and tested. Voice pipeline (STT+TTS+recorder+pipeline) fully implemented and tested.*
+- *Feb 22 (S3): Phase 3 memory — ChromaDB vector store with Ollama nomic-embed-text embeddings. RAG context injection in orchestrator. /remember + /recall CLI commands. User preference auto-detection. All tests pass.*
 
 ---
 

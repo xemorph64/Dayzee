@@ -75,10 +75,11 @@ class Orchestrator:
     """Manage the full lifecycle of a user request.
 
     Attributes:
-        config:   Root DayzeeConfig.
-        brain:    Brain instance for LLM calls.
-        _tools:   Registered tool executor (set via set_tools).
-        _memory:  Conversation memory instance (set via set_memory).
+        config:        Root DayzeeConfig.
+        brain:         Brain instance for LLM calls.
+        _tools:        Registered tool executor (set via set_tools).
+        _memory:       Conversation memory instance (set via set_memory).
+        _vector_store: ChromaDB vector store for RAG (set via set_vector_store).
     """
 
     MAX_REACT_ITERATIONS = 6  # Hard cap on Reason→Act cycles per request
@@ -94,6 +95,7 @@ class Orchestrator:
         self.brain = brain
         self._tools = None
         self._memory = None
+        self._vector_store = None
 
     # ------------------------------------------------------------------
     # Public interface
@@ -129,7 +131,14 @@ class Orchestrator:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Memory retrieval failed: {}", exc)
 
-        history.append({"role": "user", "content": user_input})
+        # RAG: inject relevant context from vector store
+        rag_context = self._retrieve_rag_context(user_input)
+        if rag_context:
+            augmented_input = f"{rag_context}\n\nUser question: {user_input}"
+        else:
+            augmented_input = user_input
+
+        history.append({"role": "user", "content": augmented_input})
 
         # --- Dispatch ---
         tool_intents = {Intent.FILE, Intent.SYSTEM, Intent.WEB, Intent.RUN_CODE, Intent.APP_CONTROL}
@@ -152,6 +161,9 @@ class Orchestrator:
                 self._memory.add("assistant", response_text)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Memory persistence failed: {}", exc)
+
+        # Auto-detect user preferences and store them in vector memory
+        self._detect_and_store_preference(user_input)
 
         yield from iter(response_tokens)
 
@@ -233,6 +245,94 @@ class Orchestrator:
             memory: A ConversationMemory instance from memory/conversation.py.
         """
         self._memory = memory
+
+    def set_vector_store(self, vector_store) -> None:
+        """Attach a VectorStore for RAG context retrieval.
+
+        Args:
+            vector_store: A VectorStore instance from memory/vector_store.py.
+        """
+        self._vector_store = vector_store
+
+    # ------------------------------------------------------------------
+    # Internal: RAG context retrieval
+    # ------------------------------------------------------------------
+
+    def _detect_and_store_preference(self, user_input: str) -> None:
+        """Auto-detect preference statements and store them in vector memory.
+
+        Looks for patterns like "remember that I prefer...",
+        "my favourite is...", "I always want...", etc.
+
+        Args:
+            user_input: The raw user message.
+        """
+        if self._vector_store is None:
+            return
+
+        text = user_input.lower()
+        preference_triggers = (
+            "remember that",
+            "i prefer",
+            "i always want",
+            "my favorite",
+            "my favourite",
+            "i like to use",
+            "i usually",
+            "please always",
+            "always use",
+            "default to",
+            "don't forget that",
+        )
+
+        if any(trigger in text for trigger in preference_triggers):
+            try:
+                self._vector_store.add(
+                    "user_notes",
+                    user_input,
+                    metadata={"source": "preference", "type": "auto_detected"},
+                )
+                logger.info("Auto-stored user preference: {!r}", user_input[:60])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed to store preference: {}", exc)
+
+    def _retrieve_rag_context(self, user_input: str) -> str:
+        """Query the vector store for relevant context to inject into the prompt.
+
+        Searches `user_notes` and `project_files` collections, merges the
+        top results, and formats them as a context block.
+
+        Args:
+            user_input: The raw user message.
+
+        Returns:
+            A formatted context string, or "" if nothing relevant found.
+        """
+        if self._vector_store is None:
+            return ""
+
+        snippets: list[str] = []
+
+        for collection in ("user_notes", "project_files"):
+            try:
+                results = self._vector_store.search(collection, user_input, n=3)
+                for r in results:
+                    # Only include results with reasonable similarity
+                    # ChromaDB L2 distance: lower is better; ~1.5 is a loose threshold
+                    if r["distance"] < 1.5:
+                        source = r["metadata"].get("source", collection)
+                        snippets.append(f"[{source}] {r['text']}")
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("RAG search in '{}' failed: {}", collection, exc)
+
+        if not snippets:
+            return ""
+
+        context = "\n---\n".join(snippets)
+        return (
+            "Relevant context from memory (use if helpful, ignore if not):\n"
+            f"{context}"
+        )
 
     # ------------------------------------------------------------------
     # Internal: ReAct loop

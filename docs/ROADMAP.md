@@ -93,13 +93,16 @@ If this works: first heartbeat confirmed. Everything after is iteration.
 **Goal: Dayzee remembers you and understands your projects**
 
 - [ ] **Migrate agent loop to LangGraph** (enables `interrupt()` for security gates, state persistence, streaming)
-- [ ] ChromaDB setup for semantic memory
-  - Index personal documents, notes, codebase on request
-  - Relevance-based retrieval injected into context before each call
+- [x] ChromaDB setup for semantic memory
+  - [x] Index personal documents, notes, codebase on request
+  - [x] Relevance-based retrieval injected into context before each call
+  - [x] Uses Ollama `nomic-embed-text` for local embeddings (274 MB)
 - [ ] Long-term episodic memory via LangGraph SQLite checkpointer
   - Past conversations searchable by date, topic, keyword
-- [ ] "Remember that I prefer..." type commands
-- [ ] User preference model: tone, verbosity, code style preferences
+- [x] "Remember that I prefer..." type commands
+  - [x] `/remember` and `/recall` CLI commands
+  - [x] Auto-detection of preference statements in conversation
+- [x] User preference model: tone, verbosity, code style preferences
 - [ ] **Index Dayzee's own source code into ChromaDB** (enables self-awareness)
 - [ ] **`.jarvis/` project context system** *(see ADR-009)*:
   - Auto-detect project type and stack when entering a project directory

@@ -22,12 +22,44 @@ Usage:
 
 from __future__ import annotations
 
+import hashlib
+import textwrap
 from pathlib import Path
 from typing import Optional
 
+import chromadb
+from chromadb.utils.embedding_functions import OllamaEmbeddingFunction
 from loguru import logger
 
 from core.config import DayzeeConfig
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _hash_id(text: str) -> str:
+    """Generate a deterministic id from text content."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _chunk_text(text: str, chunk_size: int = 1200, overlap: int = 200) -> list[str]:
+    """Split *text* into overlapping character windows.
+
+    ChromaDB's default embedding model (all-MiniLM-L6-v2) has a 256
+    word-piece token limit, so ~1 200 chars ≈ 300 tokens gives us a
+    comfortable window with some headroom.  The overlap lets the model
+    see surrounding context across chunk boundaries.
+    """
+    if len(text) <= chunk_size:
+        return [text]
+    chunks: list[str] = []
+    start = 0
+    while start < len(text):
+        end = start + chunk_size
+        chunks.append(text[start:end])
+        start += chunk_size - overlap
+    return chunks
 
 
 class VectorStore:
@@ -37,8 +69,9 @@ class VectorStore:
     chunks with associated metadata, searchable via embedding similarity.
 
     Attributes:
-        config:  Root DayzeeConfig.
-        _client: ChromaDB persistent client (lazy-initialised).
+        config:       Root DayzeeConfig.
+        _client:      ChromaDB persistent client.
+        _collections: Mapping of collection name → ChromaDB Collection.
     """
 
     COLLECTIONS = ("dayzee_docs", "user_notes", "project_files")
@@ -50,7 +83,38 @@ class VectorStore:
             config: Loaded DayzeeConfig. Reads paths.data_dir for the
                     ChromaDB persistence directory.
         """
-        raise NotImplementedError
+        self.config = config
+        db_dir = config.paths.data_dir / "chromadb"
+        db_dir.mkdir(parents=True, exist_ok=True)
+
+        self._client = chromadb.PersistentClient(path=str(db_dir))
+
+        # Use Ollama's local nomic-embed-text model for embeddings
+        # (avoids downloading the ONNX model from the internet)
+        self._embed_fn = OllamaEmbeddingFunction(
+            model_name="nomic-embed-text",
+            url=config.ollama_host,
+        )
+
+        self._collections: dict[str, chromadb.Collection] = {}
+
+        for name in self.COLLECTIONS:
+            self._collections[name] = self._client.get_or_create_collection(
+                name, embedding_function=self._embed_fn,
+            )
+            logger.debug("ChromaDB collection '{}' ready ({} docs)", name, self._collections[name].count())
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _get_collection(self, name: str) -> chromadb.Collection:
+        """Return a validated ChromaDB collection handle."""
+        if name not in self._collections:
+            raise ValueError(
+                f"Unknown collection '{name}'. Valid: {', '.join(self.COLLECTIONS)}"
+            )
+        return self._collections[name]
 
     # ------------------------------------------------------------------
     # Public interface
@@ -62,7 +126,7 @@ class VectorStore:
         text: str,
         doc_id: Optional[str] = None,
         metadata: Optional[dict] = None,
-    ) -> None:
+    ) -> str:
         """Add a text chunk to a collection.
 
         Args:
@@ -72,8 +136,21 @@ class VectorStore:
                         Auto-generated from a hash if not provided.
             metadata:   Optional key-value metadata attached to this chunk
                         (e.g., {"source": "README.md", "line": 42}).
+
+        Returns:
+            The doc_id used (generated or provided).
         """
-        raise NotImplementedError
+        col = self._get_collection(collection)
+        doc_id = doc_id or _hash_id(text)
+        metadata = metadata or {}
+
+        col.upsert(
+            ids=[doc_id],
+            documents=[text],
+            metadatas=[metadata],
+        )
+        logger.debug("VectorStore.add | col={} id={} len={}", collection, doc_id, len(text))
+        return doc_id
 
     def search(
         self,
@@ -89,10 +166,29 @@ class VectorStore:
             n:          Maximum number of results to return (default: 5).
 
         Returns:
-            List of result dicts, sorted by descending similarity:
+            List of result dicts, sorted by ascending distance (best first):
             [{"text": str, "metadata": dict, "distance": float}, ...]
         """
-        raise NotImplementedError
+        col = self._get_collection(collection)
+
+        # Clamp n to actual doc count to avoid ChromaDB error
+        actual_count = col.count()
+        if actual_count == 0:
+            return []
+        n = min(n, actual_count)
+
+        results = col.query(query_texts=[query], n_results=n)
+
+        out: list[dict] = []
+        # ChromaDB returns lists-of-lists (one per query)
+        docs = results.get("documents", [[]])[0]
+        metas = results.get("metadatas", [[]])[0]
+        dists = results.get("distances", [[]])[0]
+
+        for text, meta, dist in zip(docs, metas, dists):
+            out.append({"text": text, "metadata": meta or {}, "distance": dist})
+
+        return out
 
     def delete(self, collection: str, doc_id: str) -> None:
         """Remove a document chunk from a collection.
@@ -101,7 +197,9 @@ class VectorStore:
             collection: Name of the collection.
             doc_id:     The document ID to remove.
         """
-        raise NotImplementedError
+        col = self._get_collection(collection)
+        col.delete(ids=[doc_id])
+        logger.debug("VectorStore.delete | col={} id={}", collection, doc_id)
 
     def count(self, collection: str) -> int:
         """Return the number of documents in a collection.
@@ -112,7 +210,7 @@ class VectorStore:
         Returns:
             Integer document count.
         """
-        raise NotImplementedError
+        return self._get_collection(collection).count()
 
     def index_directory(
         self,
@@ -122,7 +220,7 @@ class VectorStore:
     ) -> int:
         """Recursively index all files matching a glob pattern in a directory.
 
-        Chunks each file into ~500-token overlapping windows, then adds
+        Chunks each file into ~1 200-char overlapping windows, then adds
         all chunks to the specified collection.
 
         Args:
@@ -133,4 +231,28 @@ class VectorStore:
         Returns:
             Number of chunks indexed.
         """
-        raise NotImplementedError
+        directory = Path(directory)
+        if not directory.is_dir():
+            logger.warning("index_directory: {} is not a directory", directory)
+            return 0
+
+        total = 0
+        for filepath in sorted(directory.glob(glob)):
+            if not filepath.is_file():
+                continue
+            try:
+                content = filepath.read_text(encoding="utf-8", errors="replace")
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Skipping {}: {}", filepath, exc)
+                continue
+
+            rel = filepath.relative_to(directory)
+            chunks = _chunk_text(content)
+            for idx, chunk in enumerate(chunks):
+                doc_id = f"{rel}::chunk{idx}"
+                meta = {"source": str(rel), "chunk": idx, "total_chunks": len(chunks)}
+                self.add(collection, chunk, doc_id=doc_id, metadata=meta)
+                total += 1
+
+        logger.info("Indexed {} chunks from {} into '{}'", total, directory, collection)
+        return total

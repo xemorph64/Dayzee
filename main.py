@@ -28,6 +28,7 @@ from core.orchestrator import Orchestrator
 from tools.registry import ToolRegistry
 from tools import file_ops, web_search, code_runner, app_control, system_info  # noqa: F401 – registers tools
 from memory.conversation import ConversationMemory
+from memory.vector_store import VectorStore
 from security.permissions import PermissionGate
 from interfaces.cli import CLI
 
@@ -118,13 +119,18 @@ def bootstrap(args: argparse.Namespace):
     # Memory
     memory = ConversationMemory(cfg)
 
+    # Semantic / vector memory (ChromaDB)
+    vector_store = VectorStore(cfg)
+
     # Orchestrator
     orchestrator = Orchestrator(cfg, brain)
     orchestrator.set_tools(tools)
     orchestrator.set_memory(memory)
+    orchestrator.set_vector_store(vector_store)
 
     # CLI (created before PermissionGate because it provides confirm/pin callbacks)
     cli = CLI(cfg, orchestrator)
+    cli.set_vector_store(vector_store)
 
     # Security — wire PermissionGate into tool registry
     gate = PermissionGate(cfg, confirm_fn=cli.confirm, pin_fn=cli.prompt_pin)
