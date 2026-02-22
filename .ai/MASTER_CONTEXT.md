@@ -1,6 +1,6 @@
 # Dayzee — Master Project Context
 > Feed this file to ANY new AI conversation. ~3K tokens. Replaces 100K+ of chat history.
-> **Last updated:** February 22, 2026 | **Phase:** 4 — Self-Improvement Engine (core complete) | Phase 1–3 ✅ COMPLETE
+> **Last updated:** February 22, 2026 | **Phase:** 5 — Rich Tool Ecosystem (partial) | Phase 1–4 ✅ COMPLETE
 
 ---
 
@@ -89,6 +89,13 @@ tools/web_search.py     ← IMPLEMENTED — web_search (LOW, ddgs package)
 tools/code_runner.py    ← IMPLEMENTED — run_python (MEDIUM, subprocess + 30s timeout)
 tools/app_control.py    ← IMPLEMENTED — open_app, close_app (both HIGH)
 tools/system_info.py    ← IMPLEMENTED — get_system_info (LOW, psutil + pynvml)
+tools/window_manager.py ← IMPLEMENTED — list/focus/resize/minimize/maximize windows (Win32 ctypes)
+tools/clipboard.py      ← IMPLEMENTED — read/write clipboard (pyperclip)
+tools/keyboard_mouse.py ← IMPLEMENTED — type_text, press_hotkey, click_at, scroll, mouse_pos (pyautogui)
+tools/system_monitor.py ← IMPLEMENTED — monitor_system, list_processes, battery, network (threshold alerts)
+tools/screenshot.py     ← IMPLEMENTED — take_screenshot, get_screen_size, locate_on_screen
+tools/media_control.py  ← IMPLEMENTED — play/pause, next/prev, volume, mute (media keys + pycaw)
+tools/notifications.py  ← IMPLEMENTED — send_notification (toast), set_timer (background alert)
 security/permissions.py ← IMPLEMENTED — PermissionGate.check(), _verify_pin(), audit log
 memory/conversation.py  ← IMPLEMENTED — SQLite session memory, add(), get_recent()
 interfaces/cli.py       ← IMPLEMENTED — Rich REPL, streaming, slash commands, confirm(), prompt_pin()

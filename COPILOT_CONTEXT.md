@@ -43,7 +43,7 @@ dayzee/
 ├── core/
 │   ├── config.py               ← IMPLEMENTED: DayzeeConfig, load_config(), save_config()
 │   ├── brain.py                ← IMPLEMENTED: Ollama wrapper (streaming, think, call_tool)
-│   ├── orchestrator.py        ← IMPLEMENTED: intent classification + ReAct loop
+│   ├── orchestrator.py        ← IMPLEMENTED: intent classification + ReAct loop + 14 intents
 │   ├── self_model.py           ← IMPLEMENTED: Living markdown self-model (strengths/weaknesses/prefs)
 │   └── reflection.py          ← IMPLEMENTED: ReflectionEngine (periodic analysis, improvement proposals)
 ├── tools/
@@ -53,12 +53,19 @@ dayzee/
 │   ├── code_runner.py          ← IMPLEMENTED: run_python (sandboxed subprocess)
 │   ├── app_control.py          ← IMPLEMENTED: open_app, close_app (Windows)
 │   ├── system_info.py          ← IMPLEMENTED: get_system_info (psutil + pynvml)
-│   └── self_tools.py           ← IMPLEMENTED: search_own_code, read_self_model, propose_edit, git_rollback
+│   ├── self_tools.py           ← IMPLEMENTED: search_own_code, read_self_model, propose_edit, git_rollback
+│   ├── window_manager.py       ← IMPLEMENTED: list/focus/resize/minimize/maximize windows (Win32 ctypes)
+│   ├── clipboard.py            ← IMPLEMENTED: read/write clipboard (pyperclip)
+│   ├── keyboard_mouse.py       ← IMPLEMENTED: type_text, press_hotkey, click_at, scroll, mouse_pos (pyautogui)
+│   ├── system_monitor.py       ← IMPLEMENTED: monitor_system, list_processes, battery, network (threshold alerts)
+│   ├── screenshot.py           ← IMPLEMENTED: take_screenshot, get_screen_size, locate_on_screen
+│   ├── media_control.py        ← IMPLEMENTED: play/pause, next/prev, volume, mute (media keys + pycaw)
+│   └── notifications.py        ← IMPLEMENTED: send_notification (toast), set_timer (background alert)
 ├── memory/
 │   ├── conversation.py         ← IMPLEMENTED: SQLite episodic memory
 │   ├── vector_store.py         ← IMPLEMENTED: ChromaDB semantic memory (nomic-embed-text, 3 collections)
 │   ├── project_context.py      ← IMPLEMENTED: .jarvis/ per-project context (auto-detect stack, sessions)
-│   └── feedback.py             ← IMPLEMENTED: FeedbackStore (👍/👎/✏️ ratings, SQLite)
+│   └── feedback.py             ← IMPLEMENTED: FeedbackStore (ratings, SQLite)
 ├── security/
 │   └── permissions.py          ← IMPLEMENTED: PermissionGate, check(), audit log, PIN via keyring
 ├── interfaces/
@@ -133,6 +140,7 @@ dayzee/
 **Phase 2 — ✅ COMPLETE (Security + Voice)**
 **Phase 3 — ✅ COMPLETE (Memory + Project Awareness)**
 **Phase 4 — ✅ CORE COMPLETE (Self-Improvement Engine)**
+**Phase 5 — PARTIAL (Rich Tool Ecosystem: 27 tools, 7 modules, 6 new intents)**
 
 **What's built:**
 - ✅ `core/brain.py` — Ollama wrapper with streaming, `think=True/False`, `call_tool()` JSON parse
@@ -161,7 +169,8 @@ ollama.chat(model="qwen3:8b", messages=[...], stream=True, think=True)   # reaso
 
 **Power plan note:** Must be on High Performance. Balanced plan = 2-6 t/s instead of 23 t/s.
 
-**Next up (Phase 5):** Rich tool ecosystem, Windows automation, calendar, browser control.
+**Phase 5 (partial):** 27 new tools — window management, clipboard, keyboard/mouse, system monitoring, screenshots, media control, notifications. 6 new intent categories.
+**Next up (Phase 5 remaining):** Calendar integration, email, browser control, vision module, sub-agents.
 
 **Voice mode:** `python main.py --voice` — always-on REPL with mic → STT → LLM → TTS → speaker.
 
@@ -197,4 +206,4 @@ Full decision log: [docs/DECISIONS.md](docs/DECISIONS.md)
 ---
 
 *Keep this file open. Reference with `@COPILOT_CONTEXT.md` in Copilot Chat.*
-*Last updated: February 2026 (Phase 4 self-improvement core complete)*
+*Last updated: February 2026 (Phase 5 rich tool ecosystem partial — 27 tools, 7 modules)*

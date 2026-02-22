@@ -145,15 +145,25 @@ If this works: first heartbeat confirmed. Everything after is iteration.
 **Target: Ongoing**
 **Goal: Dayzee can actually run your day**
 
-- [ ] Full Windows automation suite (`pywinauto`, `pyautogui`, `win32api`, `win32com`)
+- [x] Full Windows automation suite (`pywinauto`, `pyautogui`, `ctypes` Win32 API)
+  - Window management: list, focus, resize, minimize, maximize
+  - Keyboard/mouse: type text, press hotkeys, click, scroll, get mouse position
+  - Clipboard: read/write via `pyperclip`
+  - Screenshot: full screen, region capture, image locate on screen
+- [x] Spotify / media control (play/pause, next/prev, volume, mute — `pyautogui` media keys + optional `pycaw`)
+- [x] System monitoring dashboard with proactive alerts (high CPU, thermals, disk)
+  - Threshold-based alerting: CPU 80/95%, RAM 85/95%, disk 85/95%, GPU VRAM 85%, temp 80/95C
+  - Per-core CPU, battery, network interfaces, top processes
+- [x] Windows desktop notifications (PowerShell toast) + timer with alert
+- [x] 6 new Intent categories in Orchestrator: WINDOW, CLIPBOARD, KEYBOARD, MEDIA, SCREENSHOT, NOTIFICATION
 - [ ] Calendar integration (CalDAV or Google Calendar API)
 - [ ] Email (IMAP/SMTP, send with Tier 2 confirmation)
 - [ ] Browser control (Playwright or SeleniumBase)
-- [ ] Spotify / media control
-- [ ] System monitoring dashboard with proactive alerts (high CPU, thermals, disk)
 - [ ] Vision Module (`LLaVA-v1.6` or `Moondream2`) for screenshot understanding
 - [ ] Spawn sub-agents for complex multi-step tasks
 - [ ] VS Code extension for native IDE integration (longer term)
+
+**Phase 5 partial complete.** 27 tools across 7 modules, 6 new intent categories. Remaining: calendar, email, browser, vision, sub-agents.
 
 ---
 

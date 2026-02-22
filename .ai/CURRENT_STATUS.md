@@ -1,9 +1,9 @@
 # Current Status
 > Update this after EVERY work session. ~5 minutes. Saves hours of re-explaining.
 
-**Date:** February 22, 2026 (Session 5)
-**Phase:** 4 — Self-Improvement Engine
-**Status: Phase 4 CORE COMPLETE — Feedback ✅  |  Self-model ✅  |  Self-tools ✅  |  Reflection ✅  |  Proposals ✅**
+**Date:** February 22, 2026 (Session 6)
+**Phase:** 5 — Rich Tool Ecosystem (partial)
+**Status: Phase 5 PARTIAL — Windows automation ✅  |  Media control ✅  |  System monitor ✅  |  Screenshots ✅  |  Notifications ✅  |  Intent routing ✅**
 
 ---
 
@@ -75,9 +75,64 @@
 
 ---
 
+## ✅ Just Completed (Phase 5 — Rich Tool Ecosystem, partial)
+
+### Window Management (`tools/window_manager.py`) — 5 tools
+- `list_windows()` — Tier LOW — all visible windows with PID
+- `focus_window(title_pattern)` — Tier MEDIUM — bring to foreground
+- `resize_window(title_pattern, x, y, width, height)` — Tier MEDIUM
+- `minimize_window(title_pattern)` — Tier MEDIUM
+- `maximize_window(title_pattern)` — Tier MEDIUM
+- Uses ctypes Win32 API (EnumWindows, SetForegroundWindow, MoveWindow, ShowWindow)
+
+### Clipboard (`tools/clipboard.py`) — 2 tools
+- `read_clipboard()` — Tier LOW — reads text, truncates at 10K chars
+- `write_clipboard(text)` — Tier MEDIUM — copies text to clipboard
+- Uses `pyperclip`
+
+### Keyboard/Mouse Automation (`tools/keyboard_mouse.py`) — 5 tools
+- `type_text(text, interval)` — Tier HIGH — simulates typing
+- `press_hotkey(keys)` — Tier HIGH — key combos like 'ctrl+s'
+- `click_at(x, y, button, clicks)` — Tier HIGH — mouse click at coordinates
+- `get_mouse_pos()` — Tier LOW — current cursor position
+- `scroll(amount, x, y)` — Tier MEDIUM — mouse wheel
+- Uses `pyautogui`
+
+### System Monitoring (`tools/system_monitor.py`) — 4 tools
+- `monitor_system()` — Tier LOW — comprehensive health: CPU, RAM, swap, disk, temp, GPU, uptime, alerts
+- `list_processes(sort_by, count)` — Tier LOW — top N by CPU or memory
+- `get_battery()` — Tier LOW — charge level, plugged, time remaining
+- `get_network()` — Tier LOW — interfaces, IPs, speeds, traffic
+- Threshold-based alerting: CPU 80/95%, RAM 85/95%, disk 85/95%, GPU 85%, temp 80/95C
+
+### Screenshot (`tools/screenshot.py`) — 3 tools
+- `take_screenshot(filename, region)` — Tier MEDIUM — full screen or region, saves PNG
+- `get_screen_size()` — Tier LOW — screen resolution
+- `locate_on_screen(image_path, confidence)` — Tier MEDIUM — find image on screen
+
+### Media Control (`tools/media_control.py`) — 6 tools
+- `media_play_pause()` — Tier MEDIUM
+- `media_next()` / `media_previous()` — Tier MEDIUM
+- `set_volume(level)` — Tier MEDIUM — 0-100, pycaw or key simulation
+- `get_volume()` — Tier LOW
+- `mute_toggle()` — Tier MEDIUM
+
+### Notifications (`tools/notifications.py`) — 2 tools
+- `send_notification(title, message)` — Tier MEDIUM — Windows toast
+- `set_timer(seconds, message, title)` — Tier MEDIUM — background timer with toast alert
+
+### Orchestrator Updates (`core/orchestrator.py`)
+- 6 new Intent enum values: WINDOW, CLIPBOARD, KEYBOARD, MEDIA, SCREENSHOT, NOTIFICATION
+- Keyword heuristics for all 6, with priority ordering (clipboard before file ops)
+- All new intents routed to ReAct tool loop
+
+**Total: 27 new tools across 7 modules, 6 new intent categories.**
+
+---
+
 ## 🔨 In Progress
 
-None — Phase 4 self-improvement core is complete.
+None — Phase 5 partial complete. Remaining Phase 5 items are separate work items.
 
 Deferred items:
 - LangGraph migration (when `interrupt()` gates needed for complex workflows)
@@ -86,13 +141,13 @@ Deferred items:
 
 ---
 
-## ⏳ Queue (Phase 5)
+## ⏳ Queue (Phase 5 remaining)
 
-1. Windows automation suite (pywinauto, pyautogui, win32api)
-2. Calendar integration (CalDAV / Google Calendar)
-3. Email (IMAP/SMTP)
-4. Browser control (Playwright)
-5. Vision module (screenshot understanding)
+1. Calendar integration (CalDAV / Google Calendar)
+2. Email (IMAP/SMTP)
+3. Browser control (Playwright)
+4. Vision module (screenshot understanding)
+5. Sub-agent spawning
 
 ---
 
@@ -121,6 +176,7 @@ None.
 - *Feb 22 (S3): Phase 3 memory — ChromaDB, RAG, /remember + /recall, preference auto-detection.*
 - *Feb 22 (S4): Phase 3 final — index_self(), .jarvis/ project context, wake.py stub.*
 - *Feb 22 (S5): Phase 4 — Self-improvement engine: FeedbackStore, SelfModel, self_tools (search_own_code, read_self_model, propose_edit, git_rollback), ReflectionEngine with periodic analysis + improvement proposals. All wired into bootstrap and CLI.*
+- *Feb 22 (S6): Phase 5 partial — 27 new tools (window mgmt, clipboard, keyboard/mouse, system monitor, screenshot, media control, notifications), 6 new Intent categories in orchestrator. Deps: pyautogui, pyperclip, Pillow, pywinauto, comtypes.*
 
 ---
 

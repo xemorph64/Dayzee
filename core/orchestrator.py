@@ -53,6 +53,12 @@ class Intent(str, Enum):
         WEB:         Fetch or search information from the internet.
         RUN_CODE:    Execute a code snippet in a sandboxed subprocess.
         APP_CONTROL: Open, close, or interact with a Windows application.
+        WINDOW:      List, focus, resize, minimize, maximize windows.
+        CLIPBOARD:   Read or write the system clipboard.
+        KEYBOARD:    Type text, press hotkeys, click, scroll.
+        MEDIA:       Play/pause, next/prev, volume, mute.
+        SCREENSHOT:  Capture the screen or locate images on screen.
+        NOTIFICATION:Send desktop notifications or set timers.
         UNKNOWN:     Intent could not be determined; fall back to CHAT.
     """
 
@@ -64,6 +70,12 @@ class Intent(str, Enum):
     WEB = "web"
     RUN_CODE = "run_code"
     APP_CONTROL = "app_control"
+    WINDOW = "window"
+    CLIPBOARD = "clipboard"
+    KEYBOARD = "keyboard"
+    MEDIA = "media"
+    SCREENSHOT = "screenshot"
+    NOTIFICATION = "notification"
     UNKNOWN = "unknown"
 
 
@@ -142,7 +154,12 @@ class Orchestrator:
         history.append({"role": "user", "content": augmented_input})
 
         # --- Dispatch ---
-        tool_intents = {Intent.FILE, Intent.SYSTEM, Intent.WEB, Intent.RUN_CODE, Intent.APP_CONTROL}
+        tool_intents = {
+            Intent.FILE, Intent.SYSTEM, Intent.WEB, Intent.RUN_CODE,
+            Intent.APP_CONTROL, Intent.WINDOW, Intent.CLIPBOARD,
+            Intent.KEYBOARD, Intent.MEDIA, Intent.SCREENSHOT,
+            Intent.NOTIFICATION,
+        }
 
         if intent in tool_intents and self._tools is not None:
             response_tokens = list(self._react_loop(user_input, intent, history))
@@ -184,6 +201,14 @@ class Orchestrator:
 
         # ---- Keyword heuristics (fastest path, no LLM call) ----
 
+        # Clipboard (checked early — "what's in my clipboard" would otherwise
+        # hit the file heuristic via the "what's in" keyword)
+        clipboard_kw = ("clipboard", "paste from clipboard", "copy to clipboard",
+                        "read clipboard", "what's in my clipboard",
+                        "what did i copy", "write to clipboard")
+        if any(k in text for k in clipboard_kw):
+            return Intent.CLIPBOARD
+
         # File ops: any mention of reading/writing/listing a file/directory
         file_kw = ("read file", "read the file", "write file", "write to file",
                    "list dir", "list files", "list the files", "show file",
@@ -223,6 +248,43 @@ class Orchestrator:
                        "terminal", "explorer", "the app")
         if any(k in text for k in app_kw) and any(t in text for t in app_targets):
             return Intent.APP_CONTROL
+
+        # Phase 5 intents --------------------------------------------------
+
+        window_kw = ("list windows", "show windows", "focus window",
+                     "switch to window", "resize window", "move window",
+                     "minimize window", "maximize window", "active window",
+                     "bring window", "window to front")
+        if any(k in text for k in window_kw):
+            return Intent.WINDOW
+
+        keyboard_kw = ("type ", "press key", "press hotkey", "key combo",
+                       "keyboard shortcut", "click at", "mouse position",
+                       "move mouse", "scroll up", "scroll down",
+                       "ctrl+", "alt+", "simulate typing")
+        if any(k in text for k in keyboard_kw):
+            return Intent.KEYBOARD
+
+        media_kw = ("play music", "pause music", "next track", "next song",
+                    "previous track", "previous song", "play pause",
+                    "set volume", "volume up", "volume down", "mute",
+                    "unmute", "what volume", "media play", "media next")
+        if any(k in text for k in media_kw):
+            return Intent.MEDIA
+
+        screenshot_kw = ("screenshot", "screen capture", "take a screenshot",
+                         "capture screen", "screen size", "screen resolution",
+                         "find on screen", "locate on screen")
+        if any(k in text for k in screenshot_kw):
+            return Intent.SCREENSHOT
+
+        notification_kw = ("send notification", "notify me", "toast notification",
+                           "set a timer", "set timer", "remind me in",
+                           "alert me", "desktop notification")
+        if any(k in text for k in notification_kw):
+            return Intent.NOTIFICATION
+
+        # ------------------------------------------------------------------
 
         reason_kw = ("think through", "step by step", "analyze", "analyse",
                      "explain why", "reason about", "pros and cons")

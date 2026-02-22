@@ -30,6 +30,8 @@ from core.reflection import ReflectionEngine
 from tools.registry import ToolRegistry
 from tools import file_ops, web_search, code_runner, app_control, system_info  # noqa: F401 – registers tools
 from tools import self_tools  # noqa: F401 – registers self-awareness tools
+from tools import window_manager, clipboard, keyboard_mouse  # noqa: F401 – Phase 5 automation
+from tools import system_monitor, screenshot, media_control, notifications  # noqa: F401 – Phase 5 ecosystem
 from memory.conversation import ConversationMemory
 from memory.vector_store import VectorStore
 from memory.project_context import ProjectContext
