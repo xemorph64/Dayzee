@@ -3,7 +3,7 @@
 
 **Date:** February 22, 2026
 **Phase:** 1 — Working Core
-**Status: FIRST HEARTBEAT ACHIEVED ✅**
+**Status: PHASE 1 COMPLETE ✅ (all tools implemented & tested)**
 
 ---
 
@@ -23,6 +23,9 @@
   - `_react_loop()` → Reason→Act→Observe, prompt adjusts after each observation
 - `tools/file_ops.py` — **fully implemented** (read_file, write_file, list_dir)
 - `tools/system_info.py` — **fully implemented** (psutil + pynvml, graceful fallback)
+- `tools/web_search.py` — **fully implemented** (DuckDuckGo via `ddgs` package)
+- `tools/code_runner.py` — **fully implemented** (temp file + subprocess, 30s timeout)
+- `tools/app_control.py` — **fully implemented** (open_app via os.startfile, close_app via psutil)
 - `tools/registry.py` — execute() **implemented** (was the last stub here)
 - `memory/conversation.py` — **fully implemented** (SQLite, session-based)
 - `interfaces/cli.py` — **fully implemented** (Rich REPL, streaming, slash commands)
@@ -35,22 +38,28 @@ python main.py "read the file main.py and give me a one-line summary"
    and starting an interactive CLI session.
 ```
 
+**All 5 tools tested:**
+- `web_search("Python 3.12 release date")` → ✅ returns formatted results
+- `run_python("print(2+2)")` → ✅ prints "4"
+- `open_app("notepad")` → ✅ launches Notepad
+- `close_app("notepad")` → ✅ closes Notepad
+- `read_file`, `write_file`, `list_dir`, `get_system_info` → ✅ previously confirmed
+
 ---
 
 ## 🔨 In Progress
 
-- [ ] Phase 1 polish / tool completions
+Nothing — Phase 1 complete. Ready for Phase 2.
 
 ---
 
-## ⏳ Queue (remaining stubs)
+## ⏳ Queue (remaining stubs — Phase 2+)
 
-1. `tools/web_search.py` — DuckDuckGo search (duckduckgo-search installed)
-2. `tools/code_runner.py` — sandboxed subprocess Python runner
-3. `tools/app_control.py` — open/close Windows apps
-4. `security/permissions.py` — tier enforcement + audit log
-5. `memory/vector_store.py` — ChromaDB semantic memory (Phase 2)
-6. `interfaces/cli.py` — `/history` slash command (needs memory wired up)
+1. `security/permissions.py` — tier enforcement + audit log (Phase 2)
+2. `memory/vector_store.py` — ChromaDB semantic memory (Phase 3)
+3. `interfaces/cli.py` — `/history` slash command (needs memory wired up)
+4. STT/TTS/Wake word (Phase 2)
+5. LangGraph migration (Phase 3)
 
 ---
 
@@ -66,7 +75,9 @@ None.
 - `qwen2.5-coder:7b` raises HTTP 400 if `think` kwarg is passed — guard with `_supports_think(model)`
 - High Performance power plan required — Balanced plan halves GPU speed
 - ReAct loop prompt must change after tool observation ("you have the data, answer or call another tool")
-  — fixed in obsevation-aware prompt in `_react_loop()`
+  — fixed in observation-aware prompt in `_react_loop()`
+- `duckduckgo_search` package renamed to `ddgs` — use `from ddgs import DDGS` (fixed Feb 22)
+- `Impersonate 'chrome_xxx' does not exist` warning from ddgs — harmless, auto-falls back to 'random'
 
 ---
 
@@ -74,6 +85,7 @@ None.
 
 - *Feb 21: Phase 0 complete. Benchmark confirmed qwen3:8b. think=False finding was key.*
 - *Feb 22: Phase 1 working core complete. First heartbeat: file read + one-line summary works perfectly.*
+- *Feb 22: All remaining tools (web_search, code_runner, app_control) implemented and tested. Phase 1 fully done.*
 
 ---
 

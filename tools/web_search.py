@@ -5,7 +5,7 @@ Tools provided:
     web_search (Tier.LOW) — Query DuckDuckGo and return top results as text.
 
 Dependencies:
-    duckduckgo-search   (pip install duckduckgo-search)
+    ddgs   (pip install ddgs)
 """
 
 from __future__ import annotations
@@ -36,4 +36,30 @@ def web_search(query: str, max_results: int = DEFAULT_MAX_RESULTS) -> str:
         Formatted string of search results (title + URL + snippet per result),
         or an error string if the search fails.
     """
-    raise NotImplementedError
+    try:
+        from ddgs import DDGS
+    except ImportError:
+        return "Error: ddgs is not installed. Run: pip install ddgs"
+
+    try:
+        ddgs = DDGS()
+        results = list(ddgs.text(query, max_results=max_results))
+    except Exception as exc:  # noqa: BLE001
+        return f"Error searching the web: {exc}"
+
+    if not results:
+        return f"No results found for: {query}"
+
+    lines: list[str] = [f"Search results for: {query}\n"]
+    for i, r in enumerate(results, 1):
+        title = r.get("title", "(no title)")
+        href = r.get("href", r.get("link", ""))
+        body = r.get("body", r.get("snippet", ""))
+        lines.append(f"{i}. {title}")
+        if href:
+            lines.append(f"   {href}")
+        if body:
+            lines.append(f"   {body}")
+        lines.append("")
+
+    return "\n".join(lines).strip()

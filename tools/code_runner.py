@@ -52,4 +52,48 @@ def run_python(code: str) -> str:
     Raises:
         Never raises — all exceptions are caught and returned as strings.
     """
-    raise NotImplementedError
+    tmp_path: Path | None = None
+    try:
+        # Write code to a temp file (deleted after execution)
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".py", delete=False, encoding="utf-8",
+        ) as tmp:
+            tmp.write(code)
+            tmp_path = Path(tmp.name)
+
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, str(tmp_path)],
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_SECONDS,
+            cwd=str(Path.cwd()),
+        )
+
+        output = ""
+        if result.stdout:
+            output += result.stdout
+        if result.stderr:
+            output += ("\n--- stderr ---\n" if output else "") + result.stderr
+
+        if not output.strip():
+            output = "(no output)"
+
+        # Cap output size
+        if len(output.encode("utf-8")) > MAX_OUTPUT_BYTES:
+            output = output[: MAX_OUTPUT_BYTES] + "\n\n[...output truncated at 10 KB...]"
+
+        if result.returncode != 0:
+            output += f"\n\n[exit code: {result.returncode}]"
+
+        return output
+
+    except subprocess.TimeoutExpired:
+        return f"Error: code execution timed out after {TIMEOUT_SECONDS} seconds."
+    except Exception as exc:  # noqa: BLE001
+        return f"Error running code: {exc}"
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass

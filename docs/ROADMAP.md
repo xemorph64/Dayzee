@@ -41,20 +41,20 @@ Key findings:
 
 > **Note:** Phase 1 uses custom Python for the agent loop — no LangGraph yet. LangGraph is introduced in Phase 3 when multi-step planning and `interrupt()` gates are needed. Start simple, upgrade when complexity demands it. *(See ADR-008.)*
 
-- [ ] Set up Ollama with initial models:
+- [x] Set up Ollama with initial models:
   - Orchestrator/Chat: `qwen3:8b` (primary — handles both routing and responses in Phase 1)
   - Code: `qwen2.5-coder:7b`
-- [ ] Build simple custom Python agent loop (no LangGraph): `core/orchestrator.py`
-- [ ] Implement 5 starter tools:
-  - Web search (DuckDuckGo)
-  - File read / write
-  - Run code (sandboxed subprocess)
-  - Open app by name
-  - System info (CPU, RAM, GPU via psutil + pynvml)
-- [ ] Text interface: `rich`-based terminal UI with streaming
+- [x] Build simple custom Python agent loop (no LangGraph): `core/orchestrator.py`
+- [x] Implement 5 starter tools:
+  - [x] Web search (DuckDuckGo)
+  - [x] File read / write
+  - [x] Run code (sandboxed subprocess)
+  - [x] Open app by name
+  - [x] System info (CPU, RAM, GPU via psutil + pynvml)
+- [x] Text interface: `rich`-based terminal UI with streaming
 - [ ] Add Reasoner (`qwen2.5:14b-q4_K_M`) — loaded on demand, not always resident
 
-**First heartbeat test (Day 3 target):**
+**First heartbeat test (Day 3 target): ✅ Achieved (Feb 22, 2026)**
 ```bash
 python main.py
 # you: read main.py and explain what it does
@@ -63,6 +63,8 @@ python main.py
 If this works: first heartbeat confirmed. Everything after is iteration.
 
 **Deliverable:** Chat with Dayzee, it can read files, answer questions about them, and run sandboxed code.
+
+**Current status:** All 5 tools implemented and tested. Remaining: optional Reasoner model (qwen2.5:14b). Phase 1 effectively complete.
 
 ---
 

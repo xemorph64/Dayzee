@@ -16,7 +16,26 @@ Implementation:
 
 from __future__ import annotations
 
+import os
+import subprocess
+import time
+
 from tools.registry import Tier, tool
+
+# Well-known app names → executable mapping
+_APP_ALIASES: dict[str, str] = {
+    "notepad": "notepad.exe",
+    "calculator": "calc.exe",
+    "calc": "calc.exe",
+    "explorer": "explorer.exe",
+    "paint": "mspaint.exe",
+    "chrome": "chrome",
+    "firefox": "firefox",
+    "spotify": "spotify",
+    "vscode": "code",
+    "code": "code",
+    "terminal": "wt.exe",
+}
 
 
 @tool(
@@ -38,7 +57,19 @@ def open_app(app_name: str) -> str:
     Returns:
         A success string with the launched process name, or an error string.
     """
-    raise NotImplementedError
+    target = _APP_ALIASES.get(app_name.lower().strip(), app_name)
+
+    try:
+        # Use os.startfile for Windows — it handles .exe, URLs, and registered apps
+        if os.name == "nt":
+            os.startfile(target)  # noqa: S606
+        else:
+            subprocess.Popen([target])  # noqa: S603
+        return f"Launched '{app_name}' (resolved to '{target}')."
+    except FileNotFoundError:
+        return f"Error: application '{app_name}' not found. Tried: '{target}'."
+    except OSError as exc:
+        return f"Error launching '{app_name}': {exc}"
 
 
 @tool(
@@ -59,4 +90,37 @@ def close_app(process_name: str) -> str:
     Returns:
         A success string, or an error if the process was not found.
     """
-    raise NotImplementedError
+    try:
+        import psutil
+    except ImportError:
+        return "Error: psutil is not installed. Run: pip install psutil"
+
+    name = process_name.strip()
+    if not name.endswith(".exe"):
+        name += ".exe"
+
+    targets = [p for p in psutil.process_iter(["name"]) if p.info["name"] and p.info["name"].lower() == name.lower()]
+
+    if not targets:
+        return f"No running process found matching '{process_name}'."
+
+    closed = 0
+    for proc in targets:
+        try:
+            proc.terminate()   # SIGTERM
+        except psutil.NoSuchProcess:
+            continue
+
+    # Wait up to 5 seconds for graceful exit
+    gone, alive = psutil.wait_procs(targets, timeout=5)
+    closed += len(gone)
+
+    # Force-kill any survivors
+    for proc in alive:
+        try:
+            proc.kill()
+            closed += 1
+        except psutil.NoSuchProcess:
+            closed += 1
+
+    return f"Closed {closed} instance(s) of '{process_name}'."

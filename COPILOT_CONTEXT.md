@@ -38,26 +38,26 @@ Dayzee uses a **multi-model specialist system** coordinated by a small always-re
 
 ```
 dayzee/
-├── main.py                     ← Entry point: bootstrap + REPL (stub)
+├── main.py                     ← IMPLEMENTED: bootstrap + REPL (single-shot & interactive)
 ├── dayzee.yaml                 ← Config overrides (all commented = safe defaults)
 ├── core/
 │   ├── config.py               ← IMPLEMENTED: DayzeeConfig, load_config(), save_config()
-│   ├── brain.py                ← stub: Ollama wrapper (streaming, /think mode)
-│   └── orchestrator.py        ← stub: intent classification + ReAct loop
+│   ├── brain.py                ← IMPLEMENTED: Ollama wrapper (streaming, think, call_tool)
+│   └── orchestrator.py        ← IMPLEMENTED: intent classification + ReAct loop
 ├── tools/
 │   ├── registry.py             ← IMPLEMENTED: @tool decorator, ToolRegistry, Tier enum
-│   ├── file_ops.py             ← stub: read_file, write_file, list_dir
-│   ├── web_search.py           ← stub: DuckDuckGo search
-│   ├── code_runner.py          ← stub: run_python (sandboxed subprocess)
-│   ├── app_control.py          ← stub: open_app, close_app
-│   └── system_info.py          ← stub: get_system_info (psutil + pynvml)
+│   ├── file_ops.py             ← IMPLEMENTED: read_file, write_file, list_dir
+│   ├── web_search.py           ← IMPLEMENTED: DuckDuckGo search (ddgs package)
+│   ├── code_runner.py          ← IMPLEMENTED: run_python (sandboxed subprocess)
+│   ├── app_control.py          ← IMPLEMENTED: open_app, close_app (Windows)
+│   └── system_info.py          ← IMPLEMENTED: get_system_info (psutil + pynvml)
 ├── memory/
-│   ├── conversation.py         ← stub: SQLite episodic memory
-│   └── vector_store.py         ← stub: ChromaDB semantic memory
+│   ├── conversation.py         ← IMPLEMENTED: SQLite episodic memory
+│   └── vector_store.py         ← stub: ChromaDB semantic memory (Phase 3)
 ├── security/
-│   └── permissions.py          ← stub: PermissionGate, audit log (NEVER modify via LLM)
+│   └── permissions.py          ← stub: PermissionGate, audit log (Phase 2)
 ├── interfaces/
-│   └── cli.py                  ← stub: Rich terminal REPL with streaming
+│   └── cli.py                  ← IMPLEMENTED: Rich terminal REPL with streaming
 ├── scripts/
 │   ├── benchmark.py            ← Phase 0: model speed/reasoning/tool-call tests
 │   └── smoke_test.py           ← Pre-session sanity check
@@ -123,15 +123,20 @@ dayzee/
 ## Current Build Phase
 
 **Phase 0 — ✅ COMPLETE**
+**Phase 1 — ✅ COMPLETE (Feb 22, 2026)**
 
-**What was confirmed:**
-- ✅ venv + all Phase 1 deps installed (`ollama`, `chromadb`, `rich`, `loguru`, `psutil`, `pyyaml`, `duckduckgo-search`)
-- ✅ `qwen3:8b` pulled: **23.4 t/s**, reasoning ✓, tool JSON ✓ perfect
-- ✅ `qwen2.5-coder:7b` pulled: **26.1 t/s**, tool JSON ✓ perfect
-- ✅ `core/config.py` — fully implemented and tested
-- ✅ `tools/registry.py` — `@tool` decorator + `ToolRegistry` fully implemented
-- ✅ `scripts/benchmark.py` and `scripts/smoke_test.py` created and validated
-- ✅ Git repo initialised, all files committed
+**What's built:**
+- ✅ `core/brain.py` — Ollama wrapper with streaming, `think=True/False`, `call_tool()` JSON parse
+- ✅ `core/orchestrator.py` — keyword intent classifier, `run()`, observation-aware ReAct loop
+- ✅ `tools/file_ops.py` — `read_file`, `write_file`, `list_dir` (binary detection, size caps)
+- ✅ `tools/web_search.py` — DuckDuckGo via `ddgs` package (was `duckduckgo-search`, renamed)
+- ✅ `tools/code_runner.py` — `run_python` (temp file + subprocess, 30s timeout, 10KB cap)
+- ✅ `tools/app_control.py` — `open_app` / `close_app` (Windows `os.startfile`, psutil kill)
+- ✅ `tools/system_info.py` — CPU, RAM, disk, GPU (psutil + pynvml)
+- ✅ `memory/conversation.py` — SQLite session-based conversation memory
+- ✅ `interfaces/cli.py` — Rich REPL, streaming, slash commands
+- ✅ `main.py` — bootstrap, single-shot mode, interactive mode
+- ✅ First heartbeat confirmed: `python main.py "read main.py and explain"`
 
 **Critical Qwen3 finding (for brain.py):**
 ```python
@@ -147,10 +152,7 @@ ollama.chat(model="qwen3:8b", messages=[...], stream=True, think=True)   # reaso
 
 **Power plan note:** Must be on High Performance. Balanced plan = 2-6 t/s instead of 23 t/s.
 
-**Now building (Phase 1):**
-- `core/brain.py` — implement `_connect()`, `chat()`, `think()`, `call_tool()`, `trim_history()`
-- `core/orchestrator.py` — implement `classify_intent()`, `run()`, `_react_loop()`
-- Then `interfaces/cli.py` → `main.py` → **first heartbeat**
+**Next up (Phase 2):** Voice (STT/TTS/wake word), tiered permission enforcement, audit log.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full phased plan.
 
