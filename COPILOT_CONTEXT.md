@@ -55,7 +55,7 @@ dayzee/
 │   ├── conversation.py         ← IMPLEMENTED: SQLite episodic memory
 │   └── vector_store.py         ← stub: ChromaDB semantic memory (Phase 3)
 ├── security/
-│   └── permissions.py          ← stub: PermissionGate, audit log (Phase 2)
+│   └── permissions.py          ← IMPLEMENTED: PermissionGate, check(), audit log, PIN via keyring
 ├── interfaces/
 │   └── cli.py                  ← IMPLEMENTED: Rich terminal REPL with streaming
 ├── scripts/

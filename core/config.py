@@ -45,9 +45,15 @@ class ModelConfig:
 
 
 def _reason_config() -> ModelConfig:
-    """Return the default ModelConfig for deep reasoning tasks."""
+    """Return the default ModelConfig for deep reasoning tasks.
+
+    Uses qwen3:14b for deeper reasoning when available. The 14B model
+    runs in hybrid mode (partial GPU + CPU offload) on 6GB VRAM hardware
+    and is loaded on demand, not always resident. Falls back to qwen3:8b
+    via dayzee.yaml override if the 14B model is not pulled.
+    """
     return ModelConfig(
-        name="qwen3:8b",
+        name="qwen3:14b",
         temperature=0.3,
         context_length=8192,
         system_prompt=(

@@ -1,6 +1,6 @@
 # Dayzee — Master Project Context
 > Feed this file to ANY new AI conversation. ~3K tokens. Replaces 100K+ of chat history.
-> **Last updated:** February 22, 2026 | **Phase:** 1 — Working Core ✅ FIRST HEARTBEAT ACHIEVED
+> **Last updated:** February 22, 2026 | **Phase:** 2 — Voice + Security (in progress) | Phase 1 ✅ COMPLETE
 
 ---
 
@@ -57,8 +57,9 @@ Response (streamed)
 
 | Model | Speed | Reasoning | Tool JSON | Role |
 |-------|-------|-----------|-----------|------|
-| `qwen3:8b` | 23.4 t/s | ✓ | ✓ perfect | Primary — all roles in Phase 1 |
-| `qwen2.5-coder:7b` | 26.1 t/s | ✗ (expected) | ✓ perfect | Code specialist (Phase 3) |
+| `qwen3:8b` | 23.4 t/s | ✓ | ✓ perfect | Primary — chat, tools, orchestration |
+| `qwen3:14b` | 4.9 (chat) / 7.6 (think) | ✓ | ✓ | Reasoner — deep thinking, loaded on demand |
+| `qwen2.5-coder:7b` | 26.1 t/s | ✗ (expected) | ✓ perfect | Code specialist |
 
 **⚠️ CRITICAL: Qwen3 thinking mode**
 ```python
@@ -76,20 +77,20 @@ ollama.chat(model="qwen3:8b", ..., think=True)   # reasoning tasks only
 
 ```
 core/config.py          ← IMPLEMENTED — DayzeeConfig, load_config(), save_config()
-core/brain.py           ← IMPLEMENTED — chat(), think(), call_tool(), trim_history()
+core/brain.py           ← IMPLEMENTED — chat(), think(), call_tool(), trim_history(), model fallback
 core/orchestrator.py    ← IMPLEMENTED — classify_intent(), run(), _react_loop()
-tools/registry.py       ← IMPLEMENTED — @tool decorator, ToolRegistry, Tier enum, execute()
+tools/registry.py       ← IMPLEMENTED — @tool decorator, ToolRegistry, Tier enum, execute() + PermissionGate
 tools/file_ops.py       ← IMPLEMENTED — read_file (LOW), write_file (MEDIUM), list_dir (LOW)
+tools/web_search.py     ← IMPLEMENTED — web_search (LOW, ddgs package)
+tools/code_runner.py    ← IMPLEMENTED — run_python (MEDIUM, subprocess + 30s timeout)
+tools/app_control.py    ← IMPLEMENTED — open_app, close_app (both HIGH)
 tools/system_info.py    ← IMPLEMENTED — get_system_info (LOW, psutil + pynvml)
+security/permissions.py ← IMPLEMENTED — PermissionGate.check(), _verify_pin(), audit log
 memory/conversation.py  ← IMPLEMENTED — SQLite session memory, add(), get_recent()
-interfaces/cli.py       ← IMPLEMENTED — Rich REPL, streaming, slash commands
-main.py                 ← IMPLEMENTED — bootstrap + arg parse + single-shot mode
+interfaces/cli.py       ← IMPLEMENTED — Rich REPL, streaming, slash commands, confirm(), prompt_pin()
+main.py                 ← IMPLEMENTED — bootstrap + arg parse + single-shot mode + PermissionGate wiring
 
-tools/web_search.py     ← STUB — web_search (Tier.LOW, DuckDuckGo)
-tools/code_runner.py    ← STUB — run_python (Tier.MEDIUM, sandboxed subprocess)
-tools/app_control.py    ← STUB — open_app, close_app (both Tier.HIGH)
-memory/vector_store.py  ← STUB — ChromaDB semantic memory (Phase 2)
-security/permissions.py ← STUB — PermissionGate, tier enforcement, audit log
+memory/vector_store.py  ← STUB — ChromaDB semantic memory (Phase 3)
 ```
 
 ---
@@ -101,9 +102,9 @@ security/permissions.py ← STUB — PermissionGate, tier enforcement, audit log
 | Tier | Examples | Gate |
 |------|----------|------|
 | LOW (0) | read_file, web_search, system_info | Immediate |
-| MEDIUM (1) | write_file, run_python | Show + confirm |
-| HIGH (2) | open_app, close_app | PIN |
-| CRITICAL (3) | self-modification, delete_file | PIN + TOTP |
+| MEDIUM (1) | write_file, run_python | Show preview → user confirms |
+| HIGH (2) | open_app, close_app | Show preview → user confirms |
+| CRITICAL (3) | self-modification, delete_file | PIN (keyring) + TOTP |
 
 `security/permissions.py` is never modified at runtime. Dayzee cannot change its own security rules.
 

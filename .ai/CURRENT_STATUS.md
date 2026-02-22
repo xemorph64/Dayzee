@@ -1,64 +1,63 @@
 # Current Status
 > Update this after EVERY work session. ~5 minutes. Saves hours of re-explaining.
 
-**Date:** February 22, 2026
-**Phase:** 1 — Working Core
-**Status: PHASE 1 COMPLETE ✅ (all tools implemented & tested)**
+**Date:** February 22, 2026 (Session 2)
+**Phase:** 2 — Security & Voice
+**Status: Phase 2 IN PROGRESS — Security ✅  |  Reasoner ✅  |  Voice ⬜**
 
 ---
 
-## ✅ Just Completed (Phase 1 — Working Core)
+## ✅ Just Completed (Phase 2 — Security + Reasoner)
 
-- `core/brain.py` — **fully implemented**
-  - `_connect()` → verifies Ollama is reachable at startup
-  - `chat(messages, mode)` → streaming generator, uses `think=False/True` kwarg
-  - `think(prompt)` → wraps chat with REASON preset (think=True)
-  - `call_tool(prompt, tools)` → JSON parse with markdown fence stripping
-  - `trim_history(messages, max_tokens)` → preserves system message
-  - `_get_preset(mode)` → maps "chat"/"reason"/"code"/"tools" to ModelConfig
-  - `_supports_think(model)` → guards against HTTP 400 on non-Qwen3 models
-- `core/orchestrator.py` — **fully implemented**
-  - `classify_intent()` → keyword heuristics (filename detection + action words)
-  - `run()` → memory context + dispatch → persist exchange
-  - `_react_loop()` → Reason→Act→Observe, prompt adjusts after each observation
-- `tools/file_ops.py` — **fully implemented** (read_file, write_file, list_dir)
-- `tools/system_info.py` — **fully implemented** (psutil + pynvml, graceful fallback)
-- `tools/web_search.py` — **fully implemented** (DuckDuckGo via `ddgs` package)
-- `tools/code_runner.py` — **fully implemented** (temp file + subprocess, 30s timeout)
-- `tools/app_control.py` — **fully implemented** (open_app via os.startfile, close_app via psutil)
-- `tools/registry.py` — execute() **implemented** (was the last stub here)
-- `memory/conversation.py` — **fully implemented** (SQLite, session-based)
-- `interfaces/cli.py` — **fully implemented** (Rich REPL, streaming, slash commands)
-- `main.py` — **complete** (clean startup, tool import debug noise suppressed)
+### Security / Permission Gate
+- `security/permissions.py` — **fully implemented & tested**
+  - `check(tool_name, tier, args)` → tier gate (LOW=auto, MEDIUM/HIGH=confirm, CRITICAL=PIN)
+  - `_verify_pin()` → SHA-256 hash via `keyring` (Windows Credential Manager), first-use auto-setup
+  - `_write_audit()` → append-only JSONL at `data/logs/audit.jsonl`
+- `tools/registry.py` — **PermissionGate integrated**
+  - `set_permission_gate(gate)` method added
+  - `execute()` calls `gate.check()` before every tool run
+- `main.py` — **PermissionGate wired into bootstrap**
+  - Creates gate with `cli.confirm` and `cli.prompt_pin` callbacks
+  - `tools.set_permission_gate(gate)` called after CLI init
+- **All tests pass:**
+  - LOW → auto-allow ✅
+  - MEDIUM (no handler) → deny ✅
+  - MEDIUM (confirm=True) → allow ✅
+  - MEDIUM (confirm=False) → deny ✅
+  - HIGH (confirm=True) → allow ✅
+  - CRITICAL (no pin_fn) → deny ✅
+  - Audit log entries written correctly ✅
+  - Full ToolRegistry → PermissionGate → tool execution pipeline ✅
 
-**First heartbeat confirmed:**
-```
-python main.py "read the file main.py and give me a one-line summary"
-→ The main.py file is the entry point for Dayzee, bootstrapping the AI assistant
-   and starting an interactive CLI session.
-```
+### Reasoner Model (qwen3:14b)
+- `qwen3:14b` (9.3 GB, Q4_K_M) pulled and benchmarked
+  - Chat mode (think=False): **4.9 t/s** (hybrid GPU+CPU offload on 6GB VRAM)
+  - Reason mode (think=True): **7.6 t/s** (1307 tokens in 172.9s)
+- `core/config.py` → reason preset defaults to `qwen3:14b`
+- `core/brain.py` → graceful model fallback: if configured model unavailable, falls back to chat model
 
-**All 5 tools tested:**
-- `web_search("Python 3.12 release date")` → ✅ returns formatted results
-- `run_python("print(2+2)")` → ✅ prints "4"
-- `open_app("notepad")` → ✅ launches Notepad
-- `close_app("notepad")` → ✅ closes Notepad
-- `read_file`, `write_file`, `list_dir`, `get_system_info` → ✅ previously confirmed
+### Previously Completed (Phase 1 — Working Core)
+- All core components: `brain.py`, `orchestrator.py`, `config.py`
+- All 8 tools: `read_file`, `write_file`, `list_dir`, `web_search`, `run_python`, `open_app`, `close_app`, `get_system_info`
+- Memory: `conversation.py` (SQLite)
+- Interface: `cli.py` (Rich REPL, streaming, slash commands, confirm/PIN prompts)
+- First heartbeat confirmed ✅
 
 ---
 
 ## 🔨 In Progress
 
-Nothing — Phase 1 complete. Ready for Phase 2.
+Phase 2 voice pipeline — not yet started, next up.
 
 ---
 
-## ⏳ Queue (remaining stubs — Phase 2+)
+## ⏳ Queue (Phase 2 remaining + Phase 3)
 
-1. `security/permissions.py` — tier enforcement + audit log (Phase 2)
-2. `memory/vector_store.py` — ChromaDB semantic memory (Phase 3)
-3. `interfaces/cli.py` — `/history` slash command (needs memory wired up)
-4. STT/TTS/Wake word (Phase 2)
+1. STT — `faster-whisper` + Silero VAD (Phase 2)
+2. TTS — Piper TTS or Kokoro (Phase 2)
+3. Wake word — `openwakeword` (Phase 2)
+4. `memory/vector_store.py` — ChromaDB semantic memory (Phase 3)
 5. LangGraph migration (Phase 3)
 
 ---
@@ -73,19 +72,17 @@ None.
 
 - `qwen3:8b` thinking ON by default — always pass `think=False` for chat, `think=True` for reasoning
 - `qwen2.5-coder:7b` raises HTTP 400 if `think` kwarg is passed — guard with `_supports_think(model)`
-- High Performance power plan required — Balanced plan halves GPU speed
-- ReAct loop prompt must change after tool observation ("you have the data, answer or call another tool")
-  — fixed in observation-aware prompt in `_react_loop()`
-- `duckduckgo_search` package renamed to `ddgs` — use `from ddgs import DDGS` (fixed Feb 22)
-- `Impersonate 'chrome_xxx' does not exist` warning from ddgs — harmless, auto-falls back to 'random'
+- `qwen3:14b` at 4.9 t/s is usable but slow — hybrid CPU+GPU offload; High Performance power plan required
+- `duckduckgo_search` package renamed to `ddgs` — use `from ddgs import DDGS`
+- `keyring` package required for CRITICAL tier PIN storage (`pip install keyring`)
 
 ---
 
 ## 📝 Session Notes
 
 - *Feb 21: Phase 0 complete. Benchmark confirmed qwen3:8b. think=False finding was key.*
-- *Feb 22: Phase 1 working core complete. First heartbeat: file read + one-line summary works perfectly.*
-- *Feb 22: All remaining tools (web_search, code_runner, app_control) implemented and tested. Phase 1 fully done.*
+- *Feb 22 (S1): Phase 1 working core complete. First heartbeat + all 5 tools tested.*
+- *Feb 22 (S2): Phase 2 security fully implemented. qwen3:14b pulled & benchmarked (4.9/7.6 t/s). PermissionGate wired in and tested.*
 
 ---
 

@@ -190,6 +190,15 @@ class ToolRegistry:
         """
         self.config = config
         self._registry = _REGISTRY
+        self._permission_gate = None  # Optional PermissionGate, set via set_permission_gate()
+
+    def set_permission_gate(self, gate) -> None:
+        """Attach a PermissionGate for tier-based access control.
+
+        Args:
+            gate: A PermissionGate instance from security/permissions.py.
+        """
+        self._permission_gate = gate
 
     def get_schemas(self, tier_limit: Tier = Tier.HIGH) -> list[dict]:
         """Return tool schemas for all tools up to (and including) tier_limit.
@@ -210,6 +219,10 @@ class ToolRegistry:
     def execute(self, tool_name: str, args: dict) -> str:
         """Execute a tool by name after checking the tier gate.
 
+        If a PermissionGate is attached, it is checked before execution.
+        If no gate is attached, all tools execute immediately (Phase 1
+        behaviour).
+
         Args:
             tool_name: The registered name of the tool to call.
             args:      Keyword arguments to pass to the tool function.
@@ -217,16 +230,18 @@ class ToolRegistry:
         Returns:
             String result of the tool execution, or a descriptive error
             string if the tool failed, was not found, or was blocked by tier.
-
-        Note:
-            Tier confirmations (MEDIUM+) must be handled by the Orchestrator
-            before calling execute(). This method assumes confirmation has
-            already been obtained for any tool above LOW.
         """
         if tool_name not in self._registry:
             return f"Error: tool '{tool_name}' not found. Available: {self.list_tools()}"
 
         descriptor = self._registry[tool_name]
+
+        # Tier gate check (if PermissionGate is wired up)
+        if self._permission_gate is not None:
+            allowed = self._permission_gate.check(tool_name, descriptor.tier, args or {})
+            if not allowed:
+                return f"Permission denied: tool '{tool_name}' (tier {descriptor.tier.name}) was blocked."
+
         try:
             result = descriptor.fn(**(args or {}))
             return str(result)

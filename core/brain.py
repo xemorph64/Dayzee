@@ -294,6 +294,9 @@ class Brain:
     def _get_preset(self, mode: str) -> ModelConfig:
         """Return the ModelConfig for the given mode string.
 
+        If the configured model is not available in Ollama, falls back
+        to the primary chat model (qwen3:8b) with the same settings.
+
         Args:
             mode: One of "chat", "reason", "code", "tools".
 
@@ -313,7 +316,26 @@ class Brain:
             raise ValueError(
                 f"Unknown mode '{mode}'. Choose from: {list(presets.keys())}"
             )
-        return presets[mode]
+        preset = presets[mode]
+
+        # Graceful fallback: if the configured model isn't pulled, use chat model
+        if preset.name != self.config.model.chat.name:
+            try:
+                self._client.show(preset.name)
+            except Exception:  # noqa: BLE001
+                logger.warning(
+                    "Model '{}' not available for mode '{}', falling back to '{}'",
+                    preset.name, mode, self.config.model.chat.name,
+                )
+                # Return a copy with the chat model name but keep other preset settings
+                return ModelConfig(
+                    name=self.config.model.chat.name,
+                    temperature=preset.temperature,
+                    context_length=preset.context_length,
+                    system_prompt=preset.system_prompt,
+                    think=preset.think,
+                )
+        return preset
 
     def _connect(self) -> ollama.Client:
         """Initialise and return an Ollama client, verifying reachability.

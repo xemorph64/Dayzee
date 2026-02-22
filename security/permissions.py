@@ -81,7 +81,49 @@ class PermissionGate:
         Returns:
             True if the call is permitted, False if it was denied.
         """
-        raise NotImplementedError
+        threshold = self.config.security.require_confirm_above
+
+        # --- LOW tier (or below threshold) → auto-allow ---
+        if tier.value < threshold:
+            self._write_audit(tool_name, tier, args, "ALLOW", "tier below threshold")
+            return True
+
+        # --- CRITICAL tier → always requires PIN ---
+        if tier == Tier.CRITICAL:
+            if self._pin_fn is None:
+                self._write_audit(tool_name, tier, args, "DENY", "no PIN handler available")
+                logger.warning("CRITICAL tool '{}' denied — no PIN handler configured", tool_name)
+                return False
+
+            if not self._verify_pin():
+                self._write_audit(tool_name, tier, args, "DENY", "PIN verification failed")
+                logger.warning("CRITICAL tool '{}' denied — wrong PIN", tool_name)
+                return False
+
+            self._write_audit(tool_name, tier, args, "ALLOW", "PIN verified")
+            return True
+
+        # --- MEDIUM / HIGH → prompt for confirmation ---
+        if self._confirm_fn is None:
+            self._write_audit(tool_name, tier, args, "DENY", "no confirm handler available")
+            logger.warning("Tier {} tool '{}' denied — no confirm handler configured", tier.name, tool_name)
+            return False
+
+        # Build a human-readable preview
+        args_preview = ", ".join(f"{k}={v!r}" for k, v in args.items()) if args else "(no args)"
+        prompt = (
+            f"[{tier.name}] Tool '{tool_name}' wants to execute.\n"
+            f"  Args: {args_preview}\n"
+            f"  Allow? (y/N)"
+        )
+        allowed = self._confirm_fn(prompt)
+
+        if allowed:
+            self._write_audit(tool_name, tier, args, "ALLOW", "user confirmed")
+            return True
+        else:
+            self._write_audit(tool_name, tier, args, "DENY", "user denied")
+            return False
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -120,7 +162,39 @@ class PermissionGate:
     def _verify_pin(self) -> bool:
         """Prompt for a PIN and verify it against the stored hash.
 
+        The PIN hash is stored in the Windows Credential Manager via keyring.
+        If no PIN has been set yet, the first entry becomes the stored PIN.
+
         Returns:
             True if the entered PIN is correct, False otherwise.
         """
-        raise NotImplementedError
+        if self._pin_fn is None:
+            return False
+
+        entered_pin = self._pin_fn()
+        if not entered_pin:
+            return False
+
+        try:
+            import hashlib
+            import keyring
+
+            stored_hash = keyring.get_password("dayzee", "pin_hash")
+
+            if stored_hash is None:
+                # First-time setup: store the PIN hash
+                pin_hash = hashlib.sha256(entered_pin.encode()).hexdigest()
+                keyring.set_password("dayzee", "pin_hash", pin_hash)
+                logger.info("PIN set for the first time (stored in system credential manager)")
+                return True
+
+            # Verify against stored hash
+            entered_hash = hashlib.sha256(entered_pin.encode()).hexdigest()
+            return entered_hash == stored_hash
+
+        except ImportError:
+            logger.warning("keyring not installed — PIN verification unavailable")
+            return False
+        except Exception as exc:  # noqa: BLE001
+            logger.error("PIN verification error: {}", exc)
+            return False

@@ -75,13 +75,14 @@ If this works: first heartbeat confirmed. Everything after is iteration.
 - [ ] STT: `faster-whisper` (medium model) + Silero VAD
 - [ ] TTS: Piper TTS or Kokoro (sentence-by-sentence streaming)
 - [ ] Wake word: `openwakeword` (custom "Hey Dayzee" trigger)
-- [ ] Tiered permission system:
-  - All tools declare `tier: int` statically
-  - LangGraph middleware intercepts calls and gates by tier
-  - `interrupt()` for Tier 2+ → user confirm prompt
-  - Secondary auth (PIN / TOTP) for Tier 3
-- [ ] Windows Credential Manager integration (`keyring`)
-- [ ] Append-only SQLite audit log for all tool calls
+- [x] Tiered permission system:
+  - [x] All tools declare `tier: int` statically
+  - [x] `PermissionGate.check()` gates by tier before every tool call
+  - [x] CLI `confirm()` for MEDIUM+ → user confirm prompt
+  - [x] PIN via `keyring` (Windows Credential Manager) for CRITICAL
+  - [ ] Secondary auth (TOTP) for CRITICAL (optional, Phase 3)
+- [x] Windows Credential Manager integration (`keyring`)
+- [x] Append-only JSONL audit log for all tool calls
 
 **Deliverable:** "Hey Dayzee" → speaks back to you; destructive actions always prompt for confirmation.
 
