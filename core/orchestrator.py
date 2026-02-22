@@ -96,6 +96,7 @@ class Orchestrator:
         self._tools = None
         self._memory = None
         self._vector_store = None
+        self._project_context = None
 
     # ------------------------------------------------------------------
     # Public interface
@@ -254,6 +255,14 @@ class Orchestrator:
         """
         self._vector_store = vector_store
 
+    def set_project_context(self, project_context) -> None:
+        """Attach a ProjectContext for project-aware behaviour.
+
+        Args:
+            project_context: A ProjectContext instance from memory/project_context.py.
+        """
+        self._project_context = project_context
+
     # ------------------------------------------------------------------
     # Internal: RAG context retrieval
     # ------------------------------------------------------------------
@@ -324,6 +333,15 @@ class Orchestrator:
                         snippets.append(f"[{source}] {r['text']}")
             except Exception as exc:  # noqa: BLE001
                 logger.warning("RAG search in '{}' failed: {}", collection, exc)
+
+        # Inject project context if available
+        if self._project_context is not None:
+            try:
+                project_greeting = self._project_context.greeting()
+                if project_greeting:
+                    snippets.insert(0, f"[project context] {project_greeting}")
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Project context retrieval failed: {}", exc)
 
         if not snippets:
             return ""

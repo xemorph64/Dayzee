@@ -1,6 +1,6 @@
 # Dayzee — Master Project Context
 > Feed this file to ANY new AI conversation. ~3K tokens. Replaces 100K+ of chat history.
-> **Last updated:** February 22, 2026 | **Phase:** 2 — Voice + Security (in progress) | Phase 1 ✅ COMPLETE
+> **Last updated:** February 22, 2026 | **Phase:** 3 — Memory + Project Awareness (complete) | Phase 1–2 ✅ COMPLETE
 
 ---
 
@@ -63,6 +63,7 @@ Response (streamed)
 | `qwen3:8b` | 23.4 t/s | ✓ | ✓ perfect | Primary — chat, tools, orchestration |
 | `qwen3:14b` | 4.9 (chat) / 7.6 (think) | ✓ | ✓ | Reasoner — deep thinking, loaded on demand |
 | `qwen2.5-coder:7b` | 26.1 t/s | ✗ (expected) | ✓ perfect | Code specialist |
+| `nomic-embed-text` | N/A | N/A | N/A | Embedding model (274 MB, ChromaDB) |
 
 **⚠️ CRITICAL: Qwen3 thinking mode**
 ```python
@@ -95,9 +96,11 @@ voice/stt.py            ← IMPLEMENTED — WhisperSTT (faster-whisper, base mod
 voice/tts.py            ← IMPLEMENTED — PiperTTS (en_US-lessac-medium, auto-download)
 voice/recorder.py       ← IMPLEMENTED — AudioRecorder (sounddevice + WebRTC VAD, utterance capture)
 voice/pipeline.py       ← IMPLEMENTED — VoicePipeline (always-on REPL: listen → STT → LLM → TTS)
-main.py                 ← IMPLEMENTED — bootstrap + --voice flag + --debug + PermissionGate wiring
+voice/wake.py           ← STUB — WakeWordDetector placeholder (always triggers, Phase 4 upgrade)
+main.py                 ← IMPLEMENTED — bootstrap + --voice + --debug + PermissionGate + VectorStore + ProjectContext
 
-memory/vector_store.py  ← STUB — ChromaDB semantic memory (Phase 3)
+memory/vector_store.py  ← IMPLEMENTED — ChromaDB semantic memory (nomic-embed-text, 3 collections, index_self())
+memory/project_context.py ← IMPLEMENTED — .jarvis/ per-project context (auto-detect stack, session history)
 ```
 
 ---

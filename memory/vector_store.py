@@ -256,3 +256,56 @@ class VectorStore:
 
         logger.info("Indexed {} chunks from {} into '{}'", total, directory, collection)
         return total
+
+    def index_self(self, project_root: Path) -> int:
+        """Index Dayzee's own source code into the ``dayzee_docs`` collection.
+
+        Skips re-indexing if the collection already has documents (i.e. a
+        previous session already indexed).  To force a re-index, delete the
+        ``dayzee_docs`` collection first.
+
+        Args:
+            project_root: Path to Dayzee's project root directory.
+
+        Returns:
+            Number of chunks indexed (0 if already populated).
+        """
+        existing = self.count("dayzee_docs")
+        if existing > 0:
+            logger.debug("dayzee_docs already has {} docs — skipping self-index", existing)
+            return 0
+
+        total = 0
+        # Index Python source from key directories
+        for subdir in ("core", "tools", "memory", "security", "interfaces", "voice"):
+            src_dir = project_root / subdir
+            if src_dir.is_dir():
+                total += self.index_directory("dayzee_docs", src_dir, glob="**/*.py")
+
+        # Index main.py at the root
+        main_py = project_root / "main.py"
+        if main_py.is_file():
+            content = main_py.read_text(encoding="utf-8", errors="replace")
+            chunks = _chunk_text(content)
+            for idx, chunk in enumerate(chunks):
+                doc_id = f"main.py::chunk{idx}"
+                meta = {"source": "main.py", "chunk": idx, "total_chunks": len(chunks)}
+                self.add("dayzee_docs", chunk, doc_id=doc_id, metadata=meta)
+                total += 1
+
+        # Index key markdown docs
+        for md_file in sorted(project_root.glob("*.md")):
+            if md_file.is_file():
+                try:
+                    content = md_file.read_text(encoding="utf-8", errors="replace")
+                except Exception:  # noqa: BLE001
+                    continue
+                chunks = _chunk_text(content)
+                for idx, chunk in enumerate(chunks):
+                    doc_id = f"{md_file.name}::chunk{idx}"
+                    meta = {"source": md_file.name, "chunk": idx, "total_chunks": len(chunks)}
+                    self.add("dayzee_docs", chunk, doc_id=doc_id, metadata=meta)
+                    total += 1
+
+        logger.info("Self-indexed {} total chunks into 'dayzee_docs'", total)
+        return total

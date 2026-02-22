@@ -54,6 +54,7 @@ SLASH_COMMANDS = {
     "/history":  "Display recent conversation history.",
     "/remember": "Save a note to long-term memory.  Usage: /remember <text>",
     "/recall":   "Search long-term memory.  Usage: /recall <query>",
+    "/project":  "Show detected project context (stack, sessions, issues).",
     "/clear":    "Clear the terminal screen.",
     "/debug":    "Toggle debug logging output.",
     "/quit":     "Exit Dayzee.",
@@ -81,6 +82,7 @@ class CLI:
         self._debug = config.debug
         self._console = Console(highlight=False)
         self._vector_store = None  # Set after bootstrap via set_vector_store()
+        self._project_context = None  # Set after bootstrap via set_project_context()
 
     # ------------------------------------------------------------------
     # Public interface
@@ -212,6 +214,8 @@ class CLI:
                 self._recall(rest)
             else:
                 self.print_system("Usage: /recall <search query>")
+        elif cmd == "/project":
+            self._show_project()
         else:
             return False
         return True
@@ -282,3 +286,53 @@ class CLI:
             vector_store: A VectorStore instance from memory/vector_store.py.
         """
         self._vector_store = vector_store
+
+    def set_project_context(self, project_context) -> None:
+        """Attach a ProjectContext for /project command.
+
+        Args:
+            project_context: A ProjectContext instance from memory/project_context.py.
+        """
+        self._project_context = project_context
+
+    def _show_project(self) -> None:
+        """Display the current project context (stack, sessions, issues)."""
+        if self._project_context is None:
+            self.print_system("No project context loaded.")
+            return
+
+        ctx = self._project_context
+        profile = ctx.profile
+
+        table = Table(title=f"Project: {profile.name}", show_header=True, header_style="bold cyan")
+        table.add_column("Property", style="bold green", no_wrap=True)
+        table.add_column("Value", overflow="fold")
+
+        table.add_row("Root", profile.root)
+
+        # Stack
+        if profile.stack:
+            stack_str = ", ".join(f"{s['language']}/{s['tool']}" for s in profile.stack)
+            table.add_row("Stack", stack_str)
+        else:
+            table.add_row("Stack", "[dim]none detected[/dim]")
+
+        if profile.git_branch:
+            table.add_row("Git Branch", profile.git_branch)
+
+        table.add_row("Sessions", str(profile.session_count))
+
+        if profile.last_opened:
+            table.add_row("Last Opened", profile.last_opened)
+
+        self._console.print(table)
+
+        # Show recent session history
+        if ctx.sessions:
+            sess_table = Table(title="Recent Sessions", show_header=True, header_style="bold cyan")
+            sess_table.add_column("#", style="dim", width=4)
+            sess_table.add_column("Timestamp", width=20)
+            sess_table.add_column("Summary", overflow="fold")
+            for idx, s in enumerate(ctx.sessions[-5:], 1):
+                sess_table.add_row(str(idx), s.timestamp, s.summary)
+            self._console.print(sess_table)

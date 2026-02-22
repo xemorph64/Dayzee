@@ -53,7 +53,8 @@ dayzee/
 │   └── system_info.py          ← IMPLEMENTED: get_system_info (psutil + pynvml)
 ├── memory/
 │   ├── conversation.py         ← IMPLEMENTED: SQLite episodic memory
-│   └── vector_store.py         ← stub: ChromaDB semantic memory (Phase 3)
+│   ├── vector_store.py         ← IMPLEMENTED: ChromaDB semantic memory (nomic-embed-text, 3 collections)
+│   └── project_context.py      ← IMPLEMENTED: .jarvis/ per-project context (auto-detect stack, sessions)
 ├── security/
 │   └── permissions.py          ← IMPLEMENTED: PermissionGate, check(), audit log, PIN via keyring
 ├── interfaces/
@@ -76,6 +77,7 @@ dayzee/
 | LLM inference | **Ollama** | Local, OpenAI-compatible API at localhost:11434 |
 | Models | **Qwen3-8B** (primary), **Qwen2.5-Coder-7B** (code), **Qwen3-14B** (deep reasoning) | Always local |
 | Orchestration | **Custom Python → LangGraph** (Phase 3) | Start simple, upgrade when needed |
+| Embeddings | **nomic-embed-text** (Ollama) | 274 MB, local embeddings for ChromaDB |
 | Vector memory | **ChromaDB** (local) | No external service |
 | Episodic memory | **SQLite** | Conversation history |
 | Terminal UI | **Rich** + **prompt-toolkit** | Streaming output, syntax highlighting |
@@ -124,6 +126,8 @@ dayzee/
 
 **Phase 0 — ✅ COMPLETE**
 **Phase 1 — ✅ COMPLETE (Feb 22, 2026)**
+**Phase 2 — ✅ COMPLETE (Security + Voice)**
+**Phase 3 — ✅ COMPLETE (Memory + Project Awareness)**
 
 **What's built:**
 - ✅ `core/brain.py` — Ollama wrapper with streaming, `think=True/False`, `call_tool()` JSON parse
@@ -152,7 +156,7 @@ ollama.chat(model="qwen3:8b", messages=[...], stream=True, think=True)   # reaso
 
 **Power plan note:** Must be on High Performance. Balanced plan = 2-6 t/s instead of 23 t/s.
 
-**Next up (Phase 2 remaining):** Wake word (`openwakeword` — "Hey Dayzee" trigger). Security and voice pipeline are complete.
+**Next up (Phase 4):** Self-improvement engine, LangGraph migration, advanced project detection.
 
 **Voice mode:** `python main.py --voice` — always-on REPL with mic → STT → LLM → TTS → speaker.
 
@@ -185,4 +189,4 @@ Full decision log: [docs/DECISIONS.md](docs/DECISIONS.md)
 ---
 
 *Keep this file open. Reference with `@COPILOT_CONTEXT.md` in Copilot Chat.*
-*Last updated: February 2026*
+*Last updated: February 2026 (Phase 3 complete)*

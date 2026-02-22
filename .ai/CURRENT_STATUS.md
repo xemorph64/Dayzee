@@ -3,7 +3,7 @@
 
 **Date:** February 22, 2026 (Session 3)
 **Phase:** 3 — Memory + Project Awareness
-**Status: Phase 3 IN PROGRESS — ChromaDB ✅  |  RAG ✅  |  /remember + /recall ✅  |  Preferences ✅  |  .jarvis/ ⬜**
+**Status: Phase 3 COMPLETE — ChromaDB ✅  |  RAG ✅  |  /remember + /recall ✅  |  Preferences ✅  |  .jarvis/ ✅  |  Self-index ✅**
 
 ---
 
@@ -123,21 +123,19 @@
 
 ## 🔨 In Progress
 
-Phase 3 remaining:
-- `.jarvis/` project context system (auto-detect project type, store project-specific memory)
-- Index Dayzee's own source into `dayzee_docs` at startup (optional auto-index)
+None — Phase 3 is complete.
 
 Phase 2 deferred:
-- Wake word — `openwakeword` for "Hey Dayzee" trigger (optional)
+- Wake word — `openwakeword` for "Hey Dayzee" trigger (optional, Phase 4)
 
 ---
 
-## ⏳ Queue (Phase 3 remaining + Phase 4)
+## ⏳ Queue (Phase 4)
 
-1. `.jarvis/` project context system (Phase 3)
-2. Auto-index Dayzee source at first boot (Phase 3)
-3. LangGraph migration (Phase 3/4 — when `interrupt()` needed)
-4. Self-improvement engine (Phase 4)
+1. LangGraph migration (when `interrupt()` needed)
+2. Self-improvement engine
+3. Wake word integration
+4. Advanced project detection (test runners, failing tests, CI status)
 
 ---
 
@@ -164,6 +162,7 @@ None.
 - *Feb 22 (S1): Phase 1 working core complete. First heartbeat + all 5 tools tested.*
 - *Feb 22 (S2): Phase 2 security fully implemented. qwen3:14b pulled & benchmarked (4.9/7.6 t/s). PermissionGate wired in and tested. Voice pipeline (STT+TTS+recorder+pipeline) fully implemented and tested.*
 - *Feb 22 (S3): Phase 3 memory — ChromaDB vector store with Ollama nomic-embed-text embeddings. RAG context injection in orchestrator. /remember + /recall CLI commands. User preference auto-detection. All tests pass.*
+- *Feb 22 (S4): Phase 3 final — VectorStore.index_self() auto-indexes Dayzee source at boot. ProjectContext (.jarvis/) with auto-detect stack, session history, /project command. voice/wake.py stub. All docs updated.*
 
 ---
 
