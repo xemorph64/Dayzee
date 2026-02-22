@@ -1,10 +1,11 @@
 """
 main.py — Dayzee entry point.
 
-Bootstraps everything and starts the interactive CLI session.
+Bootstraps everything and starts the interactive CLI or voice session.
 
 Usage:
-    python main.py                   # Start interactive session
+    python main.py                   # Start interactive CLI session
+    python main.py --voice           # Start voice mode (mic + speaker)
     python main.py "your question"   # Single-shot mode (exits after response)
     python main.py --debug           # Enable verbose debug logging
 """
@@ -37,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     Returns:
         Parsed argparse.Namespace with attributes:
             query (str | None): Optional one-shot query string.
+            voice (bool):       Start in voice mode (mic + speaker).
             debug (bool):       Enable verbose debug logging.
             config (str | None): Path to a custom config YAML file.
     """
@@ -49,6 +51,11 @@ def parse_args() -> argparse.Namespace:
         nargs="?",
         default=None,
         help="Optional: run a single query and exit.",
+    )
+    parser.add_argument(
+        "--voice",
+        action="store_true",
+        help="Start in voice mode (microphone + speaker).",
     )
     parser.add_argument(
         "--debug",
@@ -89,7 +96,7 @@ def bootstrap(args: argparse.Namespace):
         args: Parsed CLI arguments.
 
     Returns:
-        Tuple of (CLI, Orchestrator) ready to run.
+        Tuple of (CLI, Orchestrator, DayzeeConfig) ready to run.
     """
     from pathlib import Path
 
@@ -123,7 +130,7 @@ def bootstrap(args: argparse.Namespace):
     gate = PermissionGate(cfg, confirm_fn=cli.confirm, pin_fn=cli.prompt_pin)
     tools.set_permission_gate(gate)
 
-    return cli, orchestrator
+    return cli, orchestrator, cfg
 
 
 def main() -> None:
@@ -131,15 +138,20 @@ def main() -> None:
     args = parse_args()
     setup_logging(args.debug)
 
-    cli, orchestrator = bootstrap(args)
+    cli, orchestrator, cfg = bootstrap(args)
 
     if args.query:
         # Single-shot mode: print response and exit
         for token in orchestrator.run(args.query):
             print(token, end="", flush=True)
         print()  # newline after streaming output
+    elif args.voice:
+        # Voice mode: mic → STT → LLM → TTS → speaker
+        from voice.pipeline import VoicePipeline
+        voice = VoicePipeline(cfg, orchestrator)
+        voice.run()
     else:
-        # Interactive mode
+        # Interactive CLI mode
         cli.run()
 
 

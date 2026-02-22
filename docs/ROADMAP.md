@@ -52,7 +52,7 @@ Key findings:
   - [x] Open app by name
   - [x] System info (CPU, RAM, GPU via psutil + pynvml)
 - [x] Text interface: `rich`-based terminal UI with streaming
-- [ ] Add Reasoner (`qwen2.5:14b-q4_K_M`) — loaded on demand, not always resident
+- [x] Add Reasoner (`qwen3:14b` Q4_K_M) — loaded on demand, 4.9 t/s chat / 7.6 t/s think (hybrid offload)
 
 **First heartbeat test (Day 3 target): ✅ Achieved (Feb 22, 2026)**
 ```bash
@@ -72,8 +72,8 @@ If this works: first heartbeat confirmed. Everything after is iteration.
 **Target: 1–2 weeks**
 **Goal: Talk to Dayzee, and it handles dangerous actions safely**
 
-- [ ] STT: `faster-whisper` (medium model) + Silero VAD
-- [ ] TTS: Piper TTS or Kokoro (sentence-by-sentence streaming)
+- [x] STT: `faster-whisper` (base model, CPU/CUDA auto-detect) + built-in Silero VAD
+- [x] TTS: Piper TTS (en_US-lessac-medium, ONNX, sentence-by-sentence streaming)
 - [ ] Wake word: `openwakeword` (custom "Hey Dayzee" trigger)
 - [x] Tiered permission system:
   - [x] All tools declare `tier: int` statically

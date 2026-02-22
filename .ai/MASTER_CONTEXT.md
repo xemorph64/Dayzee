@@ -49,6 +49,9 @@ Response (streamed)
 | Vector memory | ChromaDB (local) |
 | Episodic memory | SQLite |
 | Terminal UI | rich + prompt-toolkit |
+| Voice STT | faster-whisper (CTranslate2) |
+| Voice TTS | Piper TTS (ONNX) |
+| Voice I/O | sounddevice + WebRTC VAD |
 | Logging | loguru |
 
 ---
@@ -88,7 +91,11 @@ tools/system_info.py    ← IMPLEMENTED — get_system_info (LOW, psutil + pynvm
 security/permissions.py ← IMPLEMENTED — PermissionGate.check(), _verify_pin(), audit log
 memory/conversation.py  ← IMPLEMENTED — SQLite session memory, add(), get_recent()
 interfaces/cli.py       ← IMPLEMENTED — Rich REPL, streaming, slash commands, confirm(), prompt_pin()
-main.py                 ← IMPLEMENTED — bootstrap + arg parse + single-shot mode + PermissionGate wiring
+voice/stt.py            ← IMPLEMENTED — WhisperSTT (faster-whisper, base model, lazy load)
+voice/tts.py            ← IMPLEMENTED — PiperTTS (en_US-lessac-medium, auto-download)
+voice/recorder.py       ← IMPLEMENTED — AudioRecorder (sounddevice + WebRTC VAD, utterance capture)
+voice/pipeline.py       ← IMPLEMENTED — VoicePipeline (always-on REPL: listen → STT → LLM → TTS)
+main.py                 ← IMPLEMENTED — bootstrap + --voice flag + --debug + PermissionGate wiring
 
 memory/vector_store.py  ← STUB — ChromaDB semantic memory (Phase 3)
 ```

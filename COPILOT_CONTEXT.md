@@ -152,7 +152,9 @@ ollama.chat(model="qwen3:8b", messages=[...], stream=True, think=True)   # reaso
 
 **Power plan note:** Must be on High Performance. Balanced plan = 2-6 t/s instead of 23 t/s.
 
-**Next up (Phase 2):** Voice (STT/TTS/wake word), tiered permission enforcement, audit log.
+**Next up (Phase 2 remaining):** Wake word (`openwakeword` — "Hey Dayzee" trigger). Security and voice pipeline are complete.
+
+**Voice mode:** `python main.py --voice` — always-on REPL with mic → STT → LLM → TTS → speaker.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full phased plan.
 

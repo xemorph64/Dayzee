@@ -3,7 +3,7 @@
 
 **Date:** February 22, 2026 (Session 2)
 **Phase:** 2 — Security & Voice
-**Status: Phase 2 IN PROGRESS — Security ✅  |  Reasoner ✅  |  Voice ⬜**
+**Status: Phase 2 IN PROGRESS — Security ✅  |  Reasoner ✅  |  Voice ✅ (STT+TTS)  |  Wake word ⬜**
 
 ---
 
@@ -37,6 +37,33 @@
 - `core/config.py` → reason preset defaults to `qwen3:14b`
 - `core/brain.py` → graceful model fallback: if configured model unavailable, falls back to chat model
 
+### Voice Pipeline (STT + TTS)
+- `voice/stt.py` — **WhisperSTT fully implemented & tested**
+  - Uses `faster-whisper` (CTranslate2 backend), lazy load on first use
+  - Auto-detects CUDA/CPU, uses built-in Silero VAD for silence filtering
+  - Default model: `base` (~150 MB, cached after first download)
+- `voice/tts.py` — **PiperTTS fully implemented & tested**
+  - Uses `piper-tts` (ONNX), lazy load + auto-downloads voice on first use
+  - Voice: `en_US-lessac-medium` (natural American English, ~60 MB)
+  - `speak()` (blocking), `speak_streamed()` (sentence-by-sentence)
+- `voice/recorder.py` — **AudioRecorder fully implemented**
+  - Uses `sounddevice` (mic) + `webrtcvad` (VAD endpoint detection)
+  - Pre-speech ring buffer (300ms) prevents utterance clipping
+  - Configurable silence threshold (800ms default), max duration (30s)
+- `voice/pipeline.py` — **VoicePipeline fully implemented**
+  - Always-on REPL: listen → STT → Orchestrator → TTS → speaker
+  - State machine: IDLE → LISTENING → THINKING → SPEAKING
+  - Stop commands: "stop", "quit", "exit", "goodbye", "bye"
+- `main.py` — **`--voice` flag added**, launches VoicePipeline
+- **All 7 smoke tests passed:**
+  - WhisperSTT import & load ✅
+  - PiperTTS import & load ✅
+  - AudioRecorder import ✅
+  - VoicePipeline import ✅
+  - Transcribe silence → empty string ✅
+  - Synthesize → 34816 samples (1.58s) ✅
+  - Playback through speakers ✅
+
 ### Previously Completed (Phase 1 — Working Core)
 - All core components: `brain.py`, `orchestrator.py`, `config.py`
 - All 8 tools: `read_file`, `write_file`, `list_dir`, `web_search`, `run_python`, `open_app`, `close_app`, `get_system_info`
@@ -48,16 +75,14 @@
 
 ## 🔨 In Progress
 
-Phase 2 voice pipeline — not yet started, next up.
+Phase 2 wake word — `openwakeword` for "Hey Dayzee" trigger (optional).
 
 ---
 
 ## ⏳ Queue (Phase 2 remaining + Phase 3)
 
-1. STT — `faster-whisper` + Silero VAD (Phase 2)
-2. TTS — Piper TTS or Kokoro (Phase 2)
-3. Wake word — `openwakeword` (Phase 2)
-4. `memory/vector_store.py` — ChromaDB semantic memory (Phase 3)
+1. Wake word — `openwakeword` (Phase 2 optional)
+2. `memory/vector_store.py` — ChromaDB semantic memory (Phase 3)
 5. LangGraph migration (Phase 3)
 
 ---
@@ -82,7 +107,7 @@ None.
 
 - *Feb 21: Phase 0 complete. Benchmark confirmed qwen3:8b. think=False finding was key.*
 - *Feb 22 (S1): Phase 1 working core complete. First heartbeat + all 5 tools tested.*
-- *Feb 22 (S2): Phase 2 security fully implemented. qwen3:14b pulled & benchmarked (4.9/7.6 t/s). PermissionGate wired in and tested.*
+- *Feb 22 (S2): Phase 2 security fully implemented. qwen3:14b pulled & benchmarked (4.9/7.6 t/s). PermissionGate wired in and tested. Voice pipeline (STT+TTS+recorder+pipeline) fully implemented and tested.*
 
 ---
 
