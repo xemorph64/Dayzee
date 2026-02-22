@@ -22,9 +22,18 @@ Usage:
 
 from __future__ import annotations
 
+import getpass
+import os
+import sys
 from typing import Generator
 
 from loguru import logger
+from rich.console import Console
+from rich.markdown import Markdown
+from rich.panel import Panel
+from rich.prompt import Prompt
+from rich.table import Table
+from rich.text import Text
 
 from core.config import DayzeeConfig
 from core.orchestrator import Orchestrator
@@ -68,6 +77,7 @@ class CLI:
         self.config = config
         self.orchestrator = orchestrator
         self._debug = config.debug
+        self._console = Console(highlight=False)
 
     # ------------------------------------------------------------------
     # Public interface
@@ -80,7 +90,38 @@ class CLI:
         is dispatched to the Orchestrator; the response streams to the
         terminal in real time.
         """
-        raise NotImplementedError
+        self._console.print(Text(BANNER, style="bold cyan"))
+        self._console.print(
+            "[dim]Type [bold]/help[/bold] for commands, [bold]/quit[/bold] to exit.[/dim]\n"
+        )
+
+        while True:
+            try:
+                user_input = Prompt.ask("[bold green]you[/bold green]")
+            except (EOFError, KeyboardInterrupt):
+                self._console.print("\n[dim]Bye![/dim]")
+                break
+
+            user_input = user_input.strip()
+            if not user_input:
+                continue
+
+            # Slash commands
+            if user_input.startswith("/"):
+                handled = self._handle_slash_command(user_input)
+                if not handled:
+                    self._console.print(f"[red]Unknown command: {user_input}. Try /help.[/red]")
+                continue
+
+            # Normal message — stream the response
+            self._console.print("[bold blue]🤖 dayzee[/bold blue]", end=" ")
+            try:
+                tokens = self.orchestrator.run(user_input)
+                self.stream_response(tokens)
+            except Exception as exc:  # noqa: BLE001
+                self._console.print(f"[red]Error: {exc}[/red]")
+                logger.exception("Unhandled error in CLI run loop")
+            self._console.print()
 
     def stream_response(self, tokens: Generator[str, None, None]) -> None:
         """Print streaming tokens to the terminal as they arrive.
@@ -91,7 +132,12 @@ class CLI:
         Args:
             tokens: Generator yielding string tokens from the Orchestrator.
         """
-        raise NotImplementedError
+        buffer = ""
+        for token in tokens:
+            buffer += token
+            self._console.print(token, end="", markup=False)
+        # Flush any remaining content
+        sys.stdout.flush()
 
     def print_system(self, message: str) -> None:
         """Print a system/status message in a visually distinct style.
@@ -99,7 +145,7 @@ class CLI:
         Args:
             message: The status message to display.
         """
-        raise NotImplementedError
+        self._console.print(f"[dim italic]{message}[/dim italic]")
 
     def confirm(self, prompt: str) -> bool:
         """Ask the user a yes/no confirmation question.
@@ -112,7 +158,8 @@ class CLI:
         Returns:
             True if the user confirmed (y/yes/enter), False otherwise.
         """
-        raise NotImplementedError
+        answer = Prompt.ask(f"[yellow]{prompt}[/yellow] [dim](y/N)[/dim]", default="n")
+        return answer.strip().lower() in ("y", "yes")
 
     def prompt_pin(self) -> str:
         """Securely prompt the user for a PIN without echoing input.
@@ -120,7 +167,7 @@ class CLI:
         Returns:
             The entered PIN string.
         """
-        raise NotImplementedError
+        return getpass.getpass("PIN: ")
 
     # ------------------------------------------------------------------
     # Internal: slash command handlers
@@ -135,8 +182,29 @@ class CLI:
         Returns:
             True if a command was handled, False if the command is unknown.
         """
-        raise NotImplementedError
+        cmd = command.strip().lower().split()[0]
+        if cmd == "/help":
+            self._print_help()
+        elif cmd == "/clear":
+            os.system("cls" if os.name == "nt" else "clear")
+        elif cmd == "/debug":
+            self._debug = not self._debug
+            state = "on" if self._debug else "off"
+            self.print_system(f"Debug logging {state}.")
+        elif cmd in ("/quit", "/exit", "/q"):
+            self._console.print("[dim]Bye![/dim]")
+            raise SystemExit(0)
+        elif cmd == "/history":
+            self.print_system("(history not yet wired to memory — coming in Phase 3)")
+        else:
+            return False
+        return True
 
     def _print_help(self) -> None:
         """Print the help table of slash commands."""
-        raise NotImplementedError
+        table = Table(title="Dayzee Commands", show_header=True, header_style="bold cyan")
+        table.add_column("Command", style="bold green", no_wrap=True)
+        table.add_column("Description")
+        for cmd, description in SLASH_COMMANDS.items():
+            table.add_row(cmd, description)
+        self._console.print(table)

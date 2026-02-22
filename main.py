@@ -16,6 +16,11 @@ import sys
 
 from loguru import logger
 
+# Remove loguru's default stderr handler immediately — tool imports trigger DEBUG
+# logs at module load time (before setup_logging runs). setup_logging() will
+# re-add the handler at the appropriate level.
+logger.remove()
+
 from core.config import load_config
 from core.brain import Brain
 from core.orchestrator import Orchestrator

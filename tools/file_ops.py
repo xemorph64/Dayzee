@@ -45,7 +45,31 @@ def read_file(path: str) -> str:
     Returns:
         File contents as a string, or an error description string.
     """
-    raise NotImplementedError
+    target = Path(path)
+    if not target.exists():
+        return f"Error: File not found: {path}"
+    if not target.is_file():
+        return f"Error: '{path}' is a directory, not a file."
+
+    size = target.stat().st_size
+    truncated = size > MAX_FILE_BYTES
+
+    try:
+        raw = target.read_bytes()
+        # Quick binary detection: any null bytes→ binary
+        if b"\x00" in raw[:8192]:
+            return f"[binary file: {path} ({size:,} bytes) — cannot display as text]"
+        text = raw[:MAX_FILE_BYTES].decode("utf-8", errors="replace")
+    except PermissionError:
+        return f"Error: Permission denied reading '{path}'."
+    except OSError as exc:
+        return f"Error reading '{path}': {exc}"
+
+    suffix = (
+        f"\n\n[...truncated — showing first 50 KB of {size:,} byte file...]"
+        if truncated else ""
+    )
+    return text + suffix
 
 
 @tool(
@@ -66,7 +90,16 @@ def write_file(path: str, content: str) -> str:
     Returns:
         A success message with the file path and byte count, or an error string.
     """
-    raise NotImplementedError
+    target = Path(path)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        encoded = content.encode("utf-8")
+        target.write_bytes(encoded)
+        return f"Wrote {len(encoded):,} bytes to '{path}'."
+    except PermissionError:
+        return f"Error: Permission denied writing to '{path}'."
+    except OSError as exc:
+        return f"Error writing to '{path}': {exc}"
 
 
 @tool(
@@ -85,4 +118,26 @@ def list_dir(path: str = ".") -> str:
     Returns:
         Formatted string listing the directory contents, or an error string.
     """
-    raise NotImplementedError
+    target = Path(path)
+    if not target.exists():
+        return f"Error: Path not found: {path}"
+    if not target.is_dir():
+        return f"Error: '{path}' is a file, not a directory."
+
+    try:
+        entries = sorted(target.iterdir(), key=lambda p: (p.is_file(), p.name.lower()))
+    except PermissionError:
+        return f"Error: Permission denied listing '{path}'."
+
+    if not entries:
+        return f"Directory '{path}' is empty."
+
+    lines = [f"Contents of '{target.resolve()}':"]
+    for entry in entries:
+        if entry.is_dir():
+            lines.append(f"  [dir]  {entry.name}/")
+        else:
+            size = entry.stat().st_size
+            lines.append(f"  [file] {entry.name}  ({size:,} bytes)")
+
+    return "\n".join(lines)

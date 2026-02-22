@@ -223,7 +223,17 @@ class ToolRegistry:
             before calling execute(). This method assumes confirmation has
             already been obtained for any tool above LOW.
         """
-        raise NotImplementedError
+        if tool_name not in self._registry:
+            return f"Error: tool '{tool_name}' not found. Available: {self.list_tools()}"
+
+        descriptor = self._registry[tool_name]
+        try:
+            result = descriptor.fn(**(args or {}))
+            return str(result)
+        except TypeError as exc:
+            return f"Error: bad arguments for tool '{tool_name}': {exc}"
+        except Exception as exc:  # noqa: BLE001
+            return f"Error running tool '{tool_name}': {exc}"
 
     def list_tools(self) -> list[str]:
         """Return the names of all registered tools.

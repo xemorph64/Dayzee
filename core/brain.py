@@ -29,6 +29,8 @@ import json
 import time
 from typing import Generator, Optional
 
+import httpx
+import ollama
 from loguru import logger
 
 from core.config import DayzeeConfig, ModelConfig
@@ -110,7 +112,39 @@ class Brain:
             OllamaNotRunningError: If Ollama goes away mid-stream.
             ModelNotFoundError:    If the configured model is not pulled.
         """
-        raise NotImplementedError
+        preset = self._get_preset(mode)
+        full_messages = self._build_messages(messages, preset)
+
+        kwargs: dict = dict(
+            model=preset.name,
+            messages=full_messages,
+            stream=True,
+            options={"temperature": preset.temperature},
+        )
+        if self._supports_think(preset.name):
+            kwargs["think"] = preset.think
+
+        logger.debug(
+            "chat() | mode={} model={} think={} messages={}",
+            mode, preset.name, preset.think, len(full_messages),
+        )
+
+        try:
+            for chunk in self._client.chat(**kwargs):  # type: ignore[call-overload]
+                token: str = chunk.message.content or ""
+                if token:
+                    yield token
+        except ollama.ResponseError as exc:
+            if "not found" in str(exc).lower():
+                raise ModelNotFoundError(
+                    f"Model '{preset.name}' is not available in Ollama. "
+                    f"Run: ollama pull {preset.name}"
+                ) from exc
+            raise
+        except httpx.ConnectError as exc:
+            raise OllamaNotRunningError(
+                f"Lost connection to Ollama at {self.config.ollama_host}."
+            ) from exc
 
     def think(self, prompt: str) -> Generator[str, None, None]:
         """Stream a deep-reasoning response using the 'reason' preset.
@@ -125,7 +159,7 @@ class Brain:
         Yields:
             Individual string tokens from the model.
         """
-        raise NotImplementedError
+        yield from self.chat([{"role": "user", "content": prompt}], mode="reason")
 
     def call_tool(
         self,
@@ -150,7 +184,60 @@ class Brain:
         Raises:
             OllamaNotRunningError: If Ollama is unreachable.
         """
-        raise NotImplementedError
+        preset = self._get_preset("tools")
+
+        tool_list_text = json.dumps(tools, indent=2)
+        user_content = (
+            f"Available tools:\n{tool_list_text}\n\n"
+            f"Task: {prompt}"
+        )
+        messages = self._build_messages(
+            [{"role": "user", "content": user_content}],
+            preset,
+        )
+
+        kwargs: dict = dict(
+            model=preset.name,
+            messages=messages,
+            stream=False,
+            options={"temperature": preset.temperature},
+        )
+        if self._supports_think(preset.name):
+            kwargs["think"] = False  # tool calls never need thinking
+
+        logger.debug("call_tool() | model={} tools={}", preset.name, len(tools))
+
+        try:
+            response = self._client.chat(**kwargs)  # type: ignore[call-overload]
+        except httpx.ConnectError as exc:
+            raise OllamaNotRunningError(
+                f"Lost connection to Ollama at {self.config.ollama_host}."
+            ) from exc
+
+        raw: str = (response.message.content or "").strip()
+        logger.debug("call_tool() raw response: {!r}", raw[:200])
+
+        if not raw or raw.lower() == "null":
+            return None
+
+        # Strip markdown code fences if the model wraps JSON in them
+        if raw.startswith("```"):
+            lines = raw.splitlines()
+            raw = "\n".join(
+                ln for ln in lines if not ln.startswith("```")
+            ).strip()
+
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            logger.warning("call_tool(): model did not return valid JSON: {!r}", raw[:200])
+            return None
+
+        if not isinstance(parsed, dict) or "tool" not in parsed:
+            logger.warning("call_tool(): unexpected JSON shape: {!r}", parsed)
+            return None
+
+        return parsed
 
     def count_tokens(self, text: str) -> int:
         """Estimate the token count for a string.
@@ -186,13 +273,49 @@ class Brain:
         Returns:
             A new list of messages that fits within the budget.
         """
-        raise NotImplementedError
+        result = list(messages)
+
+        # Always keep system message; find safe starting index for trimming
+        trim_start = 1 if result and result[0].get("role") == "system" else 0
+
+        while len(result) > trim_start:
+            total = sum(self.count_tokens(m.get("content", "")) for m in result)
+            if total <= max_tokens:
+                break
+            # Remove the oldest non-system message
+            result.pop(trim_start)
+
+        return result
 
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _connect(self):
+    def _get_preset(self, mode: str) -> ModelConfig:
+        """Return the ModelConfig for the given mode string.
+
+        Args:
+            mode: One of "chat", "reason", "code", "tools".
+
+        Returns:
+            The corresponding ModelConfig preset.
+
+        Raises:
+            ValueError: If mode is not recognised.
+        """
+        presets = {
+            "chat": self.config.model.chat,
+            "reason": self.config.model.reason,
+            "code": self.config.model.code,
+            "tools": self.config.model.tools,
+        }
+        if mode not in presets:
+            raise ValueError(
+                f"Unknown mode '{mode}'. Choose from: {list(presets.keys())}"
+            )
+        return presets[mode]
+
+    def _connect(self) -> ollama.Client:
         """Initialise and return an Ollama client, verifying reachability.
 
         Returns:
@@ -201,7 +324,16 @@ class Brain:
         Raises:
             OllamaNotRunningError: If the server cannot be reached.
         """
-        raise NotImplementedError
+        client = ollama.Client(host=self.config.ollama_host)
+        try:
+            client.list()  # lightweight ping — raises if Ollama is not running
+            logger.debug("Ollama reachable at {}", self.config.ollama_host)
+        except httpx.ConnectError as exc:
+            raise OllamaNotRunningError(
+                f"Cannot reach Ollama at {self.config.ollama_host}. "
+                "Make sure 'ollama serve' is running."
+            ) from exc
+        return client
 
     def _build_messages(
         self,
@@ -217,13 +349,16 @@ class Brain:
         Returns:
             A new message list with a system message at index 0.
         """
-        raise NotImplementedError
+        if messages and messages[0].get("role") == "system":
+            return list(messages)  # already has a system message
+        return [{"role": "system", "content": preset.system_prompt}] + list(messages)
 
     def _inject_think_token(self, messages: list[dict], think: bool) -> list[dict]:
         """Inject Qwen3 thinking-mode control token into the last user message.
 
-        Qwen3 models respond to '/think' (enable chain-of-thought) and
-        '/nothink' (skip it) tokens at the start of the first user message.
+        NOTE: In practice we pass the 'think' kwarg directly to ollama.Client.chat()
+        which is more reliable than text-token injection. This method exists as a
+        fallback for clients that do not support the kwarg.
 
         Args:
             messages: Message list. Modified copy is returned.
@@ -232,4 +367,23 @@ class Brain:
         Returns:
             Modified message list with the token injected.
         """
-        raise NotImplementedError
+        token = "/think" if think else "/nothink"
+        result = list(messages)
+        # Find first user message and prepend the token
+        for i, msg in enumerate(result):
+            if msg.get("role") == "user":
+                result[i] = {
+                    **msg,
+                    "content": f"{token}\n{msg['content']}",
+                }
+                break
+        return result
+
+    @staticmethod
+    def _supports_think(model_name: str) -> bool:
+        """Return True if the model supports the 'think' kwarg.
+
+        Only Qwen3 family models support this parameter. Passing it to other
+        models (e.g. qwen2.5-coder) results in an HTTP 400 from Ollama.
+        """
+        return "qwen3" in model_name.lower()

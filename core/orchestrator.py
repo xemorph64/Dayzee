@@ -115,7 +115,45 @@ class Orchestrator:
         Yields:
             String tokens forming the assistant's response.
         """
-        raise NotImplementedError
+        logger.debug("Orchestrator.run() | input: {!r}", user_input[:80])
+
+        intent = self.classify_intent(user_input)
+        logger.debug("Intent classified as: {}", intent.value)
+
+        # Build message history from memory
+        history: list[dict] = []
+        if self._memory is not None:
+            try:
+                recent = self._memory.get_recent(n=10)
+                history = [{"role": m["role"], "content": m["content"]} for m in recent]
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Memory retrieval failed: {}", exc)
+
+        history.append({"role": "user", "content": user_input})
+
+        # --- Dispatch ---
+        tool_intents = {Intent.FILE, Intent.SYSTEM, Intent.WEB, Intent.RUN_CODE, Intent.APP_CONTROL}
+
+        if intent in tool_intents and self._tools is not None:
+            response_tokens = list(self._react_loop(user_input, intent, history))
+        elif intent == Intent.REASON:
+            response_tokens = list(self.brain.think(user_input))
+        else:
+            # CHAT, CODE, UNKNOWN — just chat
+            mode = "code" if intent == Intent.CODE else "chat"
+            response_tokens = list(self.brain.chat(history, mode=mode))
+
+        response_text = "".join(response_tokens)
+
+        # Persist exchange
+        if self._memory is not None:
+            try:
+                self._memory.add("user", user_input)
+                self._memory.add("assistant", response_text)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Memory persistence failed: {}", exc)
+
+        yield from iter(response_tokens)
 
     def classify_intent(self, user_input: str) -> Intent:
         """Classify the user's intent using a fast heuristic + LLM pass.
@@ -129,7 +167,56 @@ class Orchestrator:
         Returns:
             An Intent enum value.
         """
-        raise NotImplementedError
+        text = user_input.lower()
+
+        # ---- Keyword heuristics (fastest path, no LLM call) ----
+
+        # File ops: any mention of reading/writing/listing a file/directory
+        file_kw = ("read file", "read the file", "write file", "write to file",
+                   "list dir", "list files", "list the files", "show file",
+                   "open file", "contents of", "what's in", "look at the file",
+                   "what does the file", "show me the file", "print the file",
+                   "what is in")
+        # Also: if message contains a filename-like token (.py, .txt, .md, .json, .yaml)
+        has_filename = any(ext in text for ext in (".py", ".txt", ".md", ".json", ".yaml", ".csv", ".log"))
+        file_action = any(k in text for k in ("read", "write", "list", "show", "open", "look at"))
+        if any(k in text for k in file_kw) or (has_filename and file_action):
+            return Intent.FILE
+
+        system_kw = ("cpu", "ram usage", "memory usage", "disk space", "gpu usage",
+                     "vram", "system info", "how much ram", "how much memory",
+                     "what's my cpu", "system resources", "resource usage")
+        if any(k in text for k in system_kw):
+            return Intent.SYSTEM
+
+        code_kw = ("write a function", "debug this", "fix the code", "write code",
+                   "python function", "implement", "refactor", "write a script",
+                   "write a class", "the bug is", "syntax error")
+        if any(k in text for k in code_kw):
+            return Intent.CODE
+
+        run_kw = ("run this", "execute this", "run the script", "run code",
+                  "run this code", "execute code")
+        if any(k in text for k in run_kw):
+            return Intent.RUN_CODE
+
+        web_kw = ("search the web", "look up online", "find online", "google",
+                  "what is the latest", "current news", "search for")
+        if any(k in text for k in web_kw):
+            return Intent.WEB
+
+        app_kw = ("open ", "launch ", "close ", "start ", "kill ")
+        app_targets = ("chrome", "firefox", "notepad", "spotify", "vscode",
+                       "terminal", "explorer", "the app")
+        if any(k in text for k in app_kw) and any(t in text for t in app_targets):
+            return Intent.APP_CONTROL
+
+        reason_kw = ("think through", "step by step", "analyze", "analyse",
+                     "explain why", "reason about", "pros and cons")
+        if any(k in text for k in reason_kw):
+            return Intent.REASON
+
+        return Intent.CHAT
 
     def set_tools(self, tool_registry) -> None:
         """Attach a ToolRegistry so the agent loop can execute tools.
@@ -155,6 +242,7 @@ class Orchestrator:
         self,
         user_input: str,
         intent: Intent,
+        history: list[dict],
     ) -> Generator[str, None, None]:
         """Run the Reason → Act → Observe loop for tool-using tasks.
 
@@ -166,11 +254,77 @@ class Orchestrator:
         Args:
             user_input: The original user request.
             intent:     Classified intent (determines which tool subset to offer).
+            history:    Current message history (includes the user turn).
 
         Yields:
             Tokens from the final answer once the loop converges.
         """
-        raise NotImplementedError
+        # Get tool schemas relevant to this intent
+        tool_schemas = self._tools.get_schemas() if self._tools else []
+        observations: list[str] = []
+
+        working_history = list(history)
+
+        for iteration in range(self.MAX_REACT_ITERATIONS):
+            logger.debug("ReAct iteration {}/{}", iteration + 1, self.MAX_REACT_ITERATIONS)
+
+            # Build the prompt for the tool-call decision
+            if observations:
+                obs_block = "\n\n".join(observations)
+                tool_prompt = (
+                    f"Original task: {user_input}\n\n"
+                    f"Data already collected:\n{obs_block}\n\n"
+                    "Do you need to call another tool to complete this task, "
+                    "or do you have enough data to answer? "
+                    "If you have enough data, respond with null."
+                )
+            else:
+                tool_prompt = user_input
+
+            # Ask for a tool call (or null if no tool needed)
+            tool_call = self.brain.call_tool(tool_prompt, tool_schemas)
+
+            if tool_call is None:
+                # Model says no tool needed — stream the final answer
+                logger.debug("ReAct: model chose to answer directly")
+                if observations:
+                    # Inject all observations into the history before the final answer
+                    obs_summary = "\n\n".join(observations)
+                    working_history.append({
+                        "role": "user",
+                        "content": (
+                            f"Here is the data you collected:\n\n{obs_summary}\n\n"
+                            f"Now answer the original question: {user_input}"
+                        ),
+                    })
+                yield from self.brain.chat(working_history, mode="chat")
+                return
+
+            # Execute the tool
+            tool_name = tool_call.get("tool", "")
+            tool_args = tool_call.get("args", {})
+            logger.debug("ReAct: calling tool '{}' with args: {}", tool_name, tool_args)
+
+            try:
+                result = self._tools.execute(tool_name, tool_args)
+            except Exception as exc:  # noqa: BLE001
+                result = f"Tool '{tool_name}' raised an error: {exc}"
+
+            observation = self._format_observation(tool_name, result)
+            observations.append(observation)
+
+        # Exhausted iterations — ask for a best-effort answer with all observations
+        logger.warning("ReAct loop hit max iterations ({}), forcing final answer", self.MAX_REACT_ITERATIONS)
+        if observations:
+            obs_summary = "\n\n".join(observations)
+            working_history.append({
+                "role": "user",
+                "content": (
+                    f"Here is the data you collected:\n\n{obs_summary}\n\n"
+                    f"Now answer the original question: {user_input}"
+                ),
+            })
+        yield from self.brain.chat(working_history, mode="chat")
 
     def _format_observation(self, tool_name: str, result: str) -> str:
         """Format a tool result into an observation message for the LLM.

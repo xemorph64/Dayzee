@@ -55,7 +55,15 @@ class ConversationMemory:
             session_id: Optional session ID to resume a previous conversation.
                         If not provided, a new UUID is generated.
         """
-        raise NotImplementedError
+        import uuid
+        self.config = config
+        self.db_path: Path = config.paths.db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.session_id: str = session_id or str(uuid.uuid4())
+        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._ensure_schema()
+        logger.debug("ConversationMemory ready | db={} session={}", self.db_path, self.session_id[:8])
 
     # ------------------------------------------------------------------
     # Public interface
@@ -69,7 +77,13 @@ class ConversationMemory:
             content: The raw message text.
             intent:  Optional classified intent string (e.g., 'file', 'code').
         """
-        raise NotImplementedError
+        ts = datetime.now(timezone.utc).isoformat()
+        self._conn.execute(
+            "INSERT INTO messages (session_id, role, content, timestamp, intent) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (self.session_id, role, content, ts, intent),
+        )
+        self._conn.commit()
 
     def get_recent(self, n: int = 20) -> list[dict]:
         """Return the most recent n messages for the current session.
@@ -81,7 +95,12 @@ class ConversationMemory:
             List of message dicts in chronological order:
             [{"role": str, "content": str, "timestamp": str}, ...]
         """
-        raise NotImplementedError
+        rows = self._conn.execute(
+            "SELECT role, content, timestamp FROM messages "
+            "WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+            (self.session_id, n),
+        ).fetchall()
+        return [{"role": r["role"], "content": r["content"], "timestamp": r["timestamp"]} for r in reversed(rows)]
 
     def get_session(self, session_id: str) -> list[dict]:
         """Return all messages for a specific session.
@@ -92,7 +111,12 @@ class ConversationMemory:
         Returns:
             List of message dicts in chronological order.
         """
-        raise NotImplementedError
+        rows = self._conn.execute(
+            "SELECT role, content, timestamp FROM messages "
+            "WHERE session_id = ? ORDER BY id ASC",
+            (session_id,),
+        ).fetchall()
+        return [{"role": r["role"], "content": r["content"], "timestamp": r["timestamp"]} for r in rows]
 
     def list_sessions(self, limit: int = 20) -> list[dict]:
         """Return metadata for recent sessions.
@@ -104,14 +128,20 @@ class ConversationMemory:
             List of session summary dicts:
             [{"session_id": str, "start": str, "message_count": int}, ...]
         """
-        raise NotImplementedError
+        rows = self._conn.execute(
+            "SELECT session_id, MIN(timestamp) as start, COUNT(*) as cnt "
+            "FROM messages GROUP BY session_id ORDER BY start DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [{"session_id": r["session_id"], "start": r["start"], "message_count": r["cnt"]} for r in rows]
 
     def clear_session(self) -> None:
         """Delete all messages for the current session.
 
         Used to start fresh without changing the session ID.
         """
-        raise NotImplementedError
+        self._conn.execute("DELETE FROM messages WHERE session_id = ?", (self.session_id,))
+        self._conn.commit()
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -119,4 +149,15 @@ class ConversationMemory:
 
     def _ensure_schema(self) -> None:
         """Create the 'messages' table if it does not exist."""
-        raise NotImplementedError
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT    NOT NULL,
+                role       TEXT    NOT NULL,
+                content    TEXT    NOT NULL,
+                timestamp  TEXT    NOT NULL,
+                intent     TEXT
+            )
+        """)
+        self._conn.execute("CREATE INDEX IF NOT EXISTS idx_session ON messages (session_id)")
+        self._conn.commit()
