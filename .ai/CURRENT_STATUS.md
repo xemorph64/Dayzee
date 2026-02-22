@@ -1,43 +1,56 @@
 # Current Status
 > Update this after EVERY work session. ~5 minutes. Saves hours of re-explaining.
 
-**Date:** February 21, 2026
-**Phase:** 1 — Working Core (Day 1)
-**Today's focus:** Implement `core/brain.py`
+**Date:** February 22, 2026
+**Phase:** 1 — Working Core
+**Status: FIRST HEARTBEAT ACHIEVED ✅**
 
 ---
 
-## ✅ Just Completed (Phase 0)
+## ✅ Just Completed (Phase 1 — Working Core)
 
-- Full project skeleton created — all folders, stub files, `__init__.py`s
-- `core/config.py` — **fully implemented** (DayzeeConfig, load_config, save_config)
-- `tools/registry.py` — **fully implemented** (@tool decorator, ToolRegistry, Tier enum)
-- `scripts/benchmark.py` — full speed/reasoning/tool-call benchmark suite
-- `scripts/smoke_test.py` — 6-check pre-session validator (all green ✓)
-- Git repo initialised, all files committed (3 commits)
-- Models pulled and benchmarked:
-  - `qwen3:8b`: 23.4 t/s, reasoning ✓, tool JSON ✓ perfect
-  - `qwen2.5-coder:7b`: 26.1 t/s, tool JSON ✓ perfect
-- Critical finding: `think=False` required for chat/tools in Qwen3 (see MASTER_CONTEXT.md)
-- `.ai/` context management system created (this system)
+- `core/brain.py` — **fully implemented**
+  - `_connect()` → verifies Ollama is reachable at startup
+  - `chat(messages, mode)` → streaming generator, uses `think=False/True` kwarg
+  - `think(prompt)` → wraps chat with REASON preset (think=True)
+  - `call_tool(prompt, tools)` → JSON parse with markdown fence stripping
+  - `trim_history(messages, max_tokens)` → preserves system message
+  - `_get_preset(mode)` → maps "chat"/"reason"/"code"/"tools" to ModelConfig
+  - `_supports_think(model)` → guards against HTTP 400 on non-Qwen3 models
+- `core/orchestrator.py` — **fully implemented**
+  - `classify_intent()` → keyword heuristics (filename detection + action words)
+  - `run()` → memory context + dispatch → persist exchange
+  - `_react_loop()` → Reason→Act→Observe, prompt adjusts after each observation
+- `tools/file_ops.py` — **fully implemented** (read_file, write_file, list_dir)
+- `tools/system_info.py` — **fully implemented** (psutil + pynvml, graceful fallback)
+- `tools/registry.py` — execute() **implemented** (was the last stub here)
+- `memory/conversation.py` — **fully implemented** (SQLite, session-based)
+- `interfaces/cli.py` — **fully implemented** (Rich REPL, streaming, slash commands)
+- `main.py` — **complete** (clean startup, tool import debug noise suppressed)
+
+**First heartbeat confirmed:**
+```
+python main.py "read the file main.py and give me a one-line summary"
+→ The main.py file is the entry point for Dayzee, bootstrapping the AI assistant
+   and starting an interactive CLI session.
+```
 
 ---
 
 ## 🔨 In Progress
 
-- [ ] `core/brain.py` — next to implement
+- [ ] Phase 1 polish / tool completions
 
 ---
 
-## ⏳ Queue (Phase 1 order)
+## ⏳ Queue (remaining stubs)
 
-1. `core/brain.py` — LLM interface, streaming, think mode, tool-call parsing
-2. `tools/file_ops.py` — implement read_file, write_file, list_dir  
-3. `tools/system_info.py` — psutil + pynvml (quick win, Tier.LOW)
-4. `core/orchestrator.py` — intent classification + ReAct loop  
-5. `interfaces/cli.py` — Rich REPL, streaming output, slash commands  
-6. `main.py` — wire everything together  
-7. **First heartbeat test:** `python main.py` → `read main.py and explain it` → real response
+1. `tools/web_search.py` — DuckDuckGo search (duckduckgo-search installed)
+2. `tools/code_runner.py` — sandboxed subprocess Python runner
+3. `tools/app_control.py` — open/close Windows apps
+4. `security/permissions.py` — tier enforcement + audit log
+5. `memory/vector_store.py` — ChromaDB semantic memory (Phase 2)
+6. `interfaces/cli.py` — `/history` slash command (needs memory wired up)
 
 ---
 
@@ -50,37 +63,24 @@ None.
 ## 🐛 Known Issues / Gotchas
 
 - `qwen3:8b` thinking ON by default — always pass `think=False` for chat, `think=True` for reasoning
-- `qwen2.5-coder:7b` raises HTTP 400 if `think` kwarg is passed — guard with `supports_think(model)` in brain.py
+- `qwen2.5-coder:7b` raises HTTP 400 if `think` kwarg is passed — guard with `_supports_think(model)`
 - High Performance power plan required — Balanced plan halves GPU speed
-- `ollama pull` exits with code 1 on Windows even when successful (shell console issue, not a real error)
+- ReAct loop prompt must change after tool observation ("you have the data, answer or call another tool")
+  — fixed in obsevation-aware prompt in `_react_loop()`
 
 ---
 
 ## 📝 Session Notes
 
 - *Feb 21: Phase 0 complete. Benchmark confirmed qwen3:8b. think=False finding was key.*
-
----
-
-## 🎯 First Heartbeat Target
-
-```
-python main.py
-# you: read main.py and explain it
-# 🤖 Dayzee: [reads file and explains]
-```
-
-This is the Phase 1 milestone. Everything else builds on this.
+- *Feb 22: Phase 1 working core complete. First heartbeat: file read + one-line summary works perfectly.*
 
 ---
 
 ## 📋 How to Start Next Session
 
 ```
-1. python scripts/smoke_test.py     ← confirm models are up
-2. Open .ai/MASTER_CONTEXT.md       ← load context
-3. Open .ai/CURRENT_STATUS.md       ← see what's next
-4. Open COPILOT_CONTEXT.md          ← keep as Copilot tab
-5. Open the target file             ← core/brain.py
-6. Use Copilot prompt from docs/WORKFLOW.md
-```
+1. python scripts/smoke_test.py          ← confirm models are up
+2. python main.py "list the files in ."  ← quick sanity check
+3. Open .ai/MASTER_CONTEXT.md            ← paste into new AI chat
+4. Open .ai/CURRENT_STATUS.md            ← see what's next
