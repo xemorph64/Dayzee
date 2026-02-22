@@ -123,17 +123,19 @@ If this works: first heartbeat confirmed. Everything after is iteration.
 
 - [ ] **Migrate agent loop to LangGraph** (deferred from Phase 3 — enables `interrupt()` gates, state persistence)
 - [ ] **Long-term episodic memory via LangGraph SQLite checkpointer** (deferred from Phase 3)
-- [ ] Self-code retrieval: RAG queries against own indexed source
-- [ ] Reflection cycle: after every N interactions, review performance logs
-- [ ] Improvement proposals: structured diff + reasoning, queued for approval
-- [ ] Tier 3 gated self-modification toolchain:
+- [x] Self-code retrieval: RAG queries against own indexed source
+- [x] Reflection cycle: after every N interactions, review performance logs
+- [x] Improvement proposals: structured diff + reasoning, queued for approval
+- [x] Tier 3 gated self-modification toolchain:
   - Backup original file
   - Apply diff
   - Git commit with AI-written message
   - Re-index modified file into ChromaDB
-- [ ] Rollback tool: "revert to yesterday's version" (Tier 2)
-- [ ] Self-model document: living markdown of strengths, weaknesses, preferences
-- [ ] Explicit feedback collection: 👍 / 👎 / ✏️ on responses
+- [x] Rollback tool: "revert to yesterday's version" (Tier 2)
+- [x] Self-model document: living markdown of strengths, weaknesses, preferences
+- [x] Explicit feedback collection: 👍 / 👎 / ✏️ on responses
+
+**✅ Phase 4 self-improvement core complete.** Feedback collection, self-model, self-tools (search_own_code, read_self_model, propose_edit, git_rollback), and reflection cycle — all working. LangGraph migration deferred.
 
 **Deliverable:** "You're too verbose — fix that" → Dayzee proposes a system prompt edit → you approve → it applies it.
 
@@ -197,4 +199,4 @@ See [DECISIONS.md](DECISIONS.md) for decisions that have already been made.
 
 ---
 
-*Last updated: February 22, 2026 — Phase 3 complete*
+*Last updated: February 22, 2026 — Phase 4 self-improvement core complete*

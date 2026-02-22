@@ -25,11 +25,15 @@ logger.remove()
 from core.config import load_config
 from core.brain import Brain
 from core.orchestrator import Orchestrator
+from core.self_model import SelfModel
+from core.reflection import ReflectionEngine
 from tools.registry import ToolRegistry
 from tools import file_ops, web_search, code_runner, app_control, system_info  # noqa: F401 – registers tools
+from tools import self_tools  # noqa: F401 – registers self-awareness tools
 from memory.conversation import ConversationMemory
 from memory.vector_store import VectorStore
 from memory.project_context import ProjectContext
+from memory.feedback import FeedbackStore
 from security.permissions import PermissionGate
 from interfaces.cli import CLI
 
@@ -141,6 +145,22 @@ def bootstrap(args: argparse.Namespace):
     cli = CLI(cfg, orchestrator)
     cli.set_vector_store(vector_store)
     cli.set_project_context(project_context)
+
+    # Feedback collection (Phase 4)
+    feedback_store = FeedbackStore(cfg)
+    cli.set_feedback_store(feedback_store)
+
+    # Self-model (Phase 4)
+    self_model = SelfModel(cfg)
+
+    # Wire self-tools with their dependencies
+    self_tools.set_vector_store(vector_store)
+    self_tools.set_self_model(self_model)
+    self_tools.set_project_root(project_root)
+
+    # Reflection engine (Phase 4) — periodic self-improvement analysis
+    reflection = ReflectionEngine(cfg, brain, feedback_store, self_model)
+    cli.set_reflection_engine(reflection)
 
     # Security — wire PermissionGate into tool registry
     gate = PermissionGate(cfg, confirm_fn=cli.confirm, pin_fn=cli.prompt_pin)

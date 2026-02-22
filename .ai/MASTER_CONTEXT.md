@@ -1,6 +1,6 @@
 # Dayzee — Master Project Context
 > Feed this file to ANY new AI conversation. ~3K tokens. Replaces 100K+ of chat history.
-> **Last updated:** February 22, 2026 | **Phase:** 3 — Memory + Project Awareness (complete) | Phase 1–2 ✅ COMPLETE
+> **Last updated:** February 22, 2026 | **Phase:** 4 — Self-Improvement Engine (core complete) | Phase 1–3 ✅ COMPLETE
 
 ---
 
@@ -101,6 +101,11 @@ main.py                 ← IMPLEMENTED — bootstrap + --voice + --debug + Perm
 
 memory/vector_store.py  ← IMPLEMENTED — ChromaDB semantic memory (nomic-embed-text, 3 collections, index_self())
 memory/project_context.py ← IMPLEMENTED — .jarvis/ per-project context (auto-detect stack, session history)
+memory/feedback.py      ← IMPLEMENTED — FeedbackStore (SQLite, 👍/👎/✏️ ratings on responses)
+
+core/self_model.py      ← IMPLEMENTED — Living markdown self-model (strengths, weaknesses, preferences)
+core/reflection.py      ← IMPLEMENTED — ReflectionEngine (periodic feedback analysis, improvement proposals)
+tools/self_tools.py     ← IMPLEMENTED — search_own_code, read_self_model, propose_edit (CRITICAL), git_rollback (HIGH)
 ```
 
 ---
