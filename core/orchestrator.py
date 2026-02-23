@@ -59,6 +59,7 @@ class Intent(str, Enum):
         MEDIA:       Play/pause, next/prev, volume, mute.
         SCREENSHOT:  Capture the screen or locate images on screen.
         NOTIFICATION:Send desktop notifications or set timers.
+        BROWSER:     Browse a URL, scrape web-page content, fill forms, click.
         UNKNOWN:     Intent could not be determined; fall back to CHAT.
     """
 
@@ -76,6 +77,7 @@ class Intent(str, Enum):
     MEDIA = "media"
     SCREENSHOT = "screenshot"
     NOTIFICATION = "notification"
+    BROWSER = "browser"
     UNKNOWN = "unknown"
 
 
@@ -158,7 +160,7 @@ class Orchestrator:
             Intent.FILE, Intent.SYSTEM, Intent.WEB, Intent.RUN_CODE,
             Intent.APP_CONTROL, Intent.WINDOW, Intent.CLIPBOARD,
             Intent.KEYBOARD, Intent.MEDIA, Intent.SCREENSHOT,
-            Intent.NOTIFICATION,
+            Intent.NOTIFICATION, Intent.BROWSER,
         }
 
         if intent in tool_intents and self._tools is not None:
@@ -268,6 +270,17 @@ class Orchestrator:
             return Intent.APP_CONTROL
 
         # Phase 5 intents --------------------------------------------------
+
+        browser_kw = ("browse to", "browse url", "open this url", "open the url",
+                      "visit website", "visit this website", "visit this site",
+                      "visit site", "go to this website", "go to website",
+                      "open website", "open the page", "open this page",
+                      "scrape this page", "scrape the page", "scrape url",
+                      "extract from page", "read this page", "read this website",
+                      "fill the form", "fill this form", "click the button",
+                      "navigate to", "load this page", "load the page")
+        if any(k in text for k in browser_kw):
+            return Intent.BROWSER
 
         window_kw = ("list windows", "show windows", "focus window",
                      "switch to window", "resize window", "move window",
