@@ -158,12 +158,12 @@ If this works: first heartbeat confirmed. Everything after is iteration.
 - [x] 6 new Intent categories in Orchestrator: WINDOW, CLIPBOARD, KEYBOARD, MEDIA, SCREENSHOT, NOTIFICATION
 - [ ] Calendar integration (CalDAV or Google Calendar API)
 - [ ] Email (IMAP/SMTP, send with Tier 2 confirmation)
-- [ ] Browser control (Playwright or SeleniumBase)
+- [x] Browser control (Playwright) — 6 tools: browse_url, browse_search, browse_extract, browse_click, browse_fill, browse_screenshot + BROWSER intent
 - [ ] Vision Module (`LLaVA-v1.6` or `Moondream2`) for screenshot understanding
 - [ ] Spawn sub-agents for complex multi-step tasks
 - [ ] VS Code extension for native IDE integration (longer term)
 
-**Phase 5 partial complete.** 27 tools across 7 modules, 6 new intent categories. Remaining: calendar, email, browser, vision, sub-agents.
+**Phase 5 partial complete.** 33 tools across 8 modules, 7 intent categories. Browser control added (Playwright). Remaining: calendar, email, vision, sub-agents.
 
 ---
 
