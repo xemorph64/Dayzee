@@ -171,11 +171,18 @@ If this works: first heartbeat confirmed. Everything after is iteration.
   - Batch permission UX for HIGH-tier tools (`pre_scan_high_tier_tools` + `batch_confirm_tools`)
   - `Understander` wired into orchestrator (complexity-based script-mode decision)
   - 35/35 tests passing
+- [x] **Orchestrator V3 — 4-stage pipeline (Understand → Plan → Execute → Respond):**
+  - `core/understand.py` — Stage 1: intent/entity classification, 15 few-shot examples, 10/10 tests
+  - `core/planner.py` V3 rewrite — Stage 2: focused planning with 2-5 relevant schemas (not all 41), 4/4 tests
+  - `core/executor.py` — Stage 3: Act/Observe/Reflect with error classification + retry, 5/5 tests
+  - `core/orchestrator.py` V3 rewrite — 4-stage dispatcher with fast paths, script-mode fallback, 8/8 integration tests
+  - Fast paths: conversation→chat, clarification→ask user, code→code mode, reason→think mode
+  - Multi-step queries work end-to-end: "check sys info and save to file" → 2 tools, file created
 - [ ] Vision Module (`LLaVA-v1.6` or `Moondream2`) for screenshot understanding
 - [ ] Spawn sub-agents for complex multi-step tasks
 - [ ] VS Code extension for native IDE integration (longer term)
 
-**Phase 5 partial complete.** 33 tools across 8 modules, 7 intent categories. Browser control complete, V3 programmatic tool-calling foundation implemented and production-hardened (config, batch permissions, Understander integration). Remaining: calendar, email, vision, sub-agents.
+**Phase 5 substantial progress.** 33 tools across 8 modules, 7 intent categories. Browser control complete, V3 4-stage orchestration pipeline fully implemented (Understand→Plan→Execute→Respond). Remaining: calendar, email, vision, sub-agents.
 
 ---
 
