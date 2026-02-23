@@ -8,6 +8,12 @@
 
 Dayzee is a fully local personal AI assistant — a JARVIS-style agent that runs entirely on your own hardware. No cloud APIs, no data leaving your machine. It understands your context, controls your PC, learns from your patterns, and grows smarter with you over time.
 
+**Current status (Feb 23, 2026):**
+- Phase 5 partial complete with 33 tools (including browser control)
+- V3 orchestration foundation implemented for programmatic tool calling
+- New script execution stack: `script_validator` + `tool_proxy` + `script_runner`
+- Remaining Phase 5: calendar, email, vision, sub-agents, script-mode hardening
+
 **Core philosophy:**
 - **Local-first** — 100% private, all inference on your machine
 - **Modular** — swap any component as better models emerge
@@ -111,4 +117,4 @@ dayzee/
 
 ---
 
-*Last updated: February 2026*
+*Last updated: February 23, 2026*

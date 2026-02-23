@@ -1,9 +1,9 @@
 # Current Status
 > Update this after EVERY work session. ~5 minutes. Saves hours of re-explaining.
 
-**Date:** February 22, 2026 (Session 6)
+**Date:** February 23, 2026 (Session 8)
 **Phase:** 5 — Rich Tool Ecosystem (partial)
-**Status: Phase 5 PARTIAL — Windows automation ✅  |  Media control ✅  |  System monitor ✅  |  Screenshots ✅  |  Notifications ✅  |  Intent routing ✅**
+**Status: Phase 5 PARTIAL — Browser control ✅ | V3 programmatic tool calling foundation ✅ | Script-mode production hardened ✅ | Calendar/Email/Vision/Sub-agents pending**
 
 ---
 
@@ -126,13 +126,97 @@
 - Keyword heuristics for all 6, with priority ordering (clipboard before file ops)
 - All new intents routed to ReAct tool loop
 
-**Total: 27 new tools across 7 modules, 6 new intent categories.**
+**Total: 33 tools across 8 modules, 7 intent categories (BROWSER included).**
+
+---
+
+## ✅ Just Completed (Session 7 — V3 Orchestrator Programmatic Tool Calling)
+
+### V3 Design Update (`.ai/V3_DESIGN.md`)
+- Integrated **Programmatic Tool Calling** architecture in V3 documentation:
+  - Script mode branch in Execute stage
+  - Mode selection criteria (direct vs script)
+  - Script validation + sandbox + proxy model
+  - Context control (final output only in conversation memory)
+  - Retry/fallback strategy and security constraints
+
+### New Core Components
+- `core/script_validator.py` — AST safety validator for LLM-generated scripts
+  - Import whitelist, blocked builtins/attributes, script length checks
+- `core/tool_proxy.py` — sandboxed tool proxy generator
+  - Argument validation, tier checks via registry, call logging, prompt stubs
+- `core/script_runner.py` — local script execution engine
+  - Restricted builtins namespace, timeout handling, output extraction (`result`)
+
+### Updated Components
+- `core/brain.py`
+  - Added `generate_script(task, tool_stubs, history)`
+  - Added script-fence stripping helper
+- `core/orchestrator.py`
+  - Added script-mode dispatch path for multi-step routes
+  - Added retry-once then fallback-to-planner behavior
+- `tools/registry.py`
+  - Added `get_tool_stubs()` to expose typed callable signatures for script prompts
+
+### Validation / Testing
+- Added `scripts/test_script_mode.py`
+- Result: **17/17 tests passed** (validator, runner, proxy)
+- Import validation passed for new modules + orchestrator integration
+
+---
+
+## ✅ Just Completed (Session 8 — Script-Mode Production Hardening)
+
+### ScriptModeConfig (`core/config.py`)
+- New `@dataclass ScriptModeConfig` with 8 configurable fields:
+  - `enabled`, `timeout`, `max_retries`, `max_script_lines`, `min_tool_threshold`,
+    `max_tier`, `excluded_tools`, `generation_temperature`
+- Added to `DayzeeConfig` as `script_mode: ScriptModeConfig`
+- `load_config()` extended to parse `script_mode:` section from YAML
+- `dayzee.yaml` updated with commented-out `script_mode:` section
+
+### Config Threading
+- `core/orchestrator.py` — replaced hardcoded `_SCRIPT_MODE_MIN_TOOLS = 3` with `config.script_mode.min_tool_threshold`; gated on `config.script_mode.enabled`
+- `core/orchestrator.py` — `ScriptRunner` now instantiated with config values (`timeout`, `max_retries`, `max_tier`, `excluded_tools`, `max_script_lines`)
+- `core/brain.py` — `generate_script()` temperature now reads from `config.script_mode.generation_temperature`
+- `core/script_runner.py` — `max_script_lines` parameter flows through to `ScriptValidator`
+
+### Batch Permission UX for HIGH-Tier Tools (V3 Design §12.10)
+- `security/permissions.py` — new `batch_confirm_tools(tool_names, tier_names)` method
+  - Presents one Rich prompt: "This script will call N restricted tools... Allow all?"
+  - On accept, adds tools to `_pre_approved_tools` set
+  - `check()` now auto-allows pre-approved tools (bypasses per-call confirm)
+  - `clear_pre_approved()` for cleanup after script execution
+- `core/script_runner.py` — new `pre_scan_high_tier_tools(code)` method
+  - AST-walks script to find function calls matching MEDIUM+ tier tool proxies
+  - Returns `list[tuple[tool_name, tier_name]]`, deduplicated
+- `core/orchestrator.py` — `_execute_script_mode()` wired:
+  - After script generation, pre-scans for HIGH tools → batch confirms → if denied, falls back to planner
+  - Retry path also batch-confirms separately
+  - Pre-approvals always cleaned up on all exit paths
+- `main.py` — `orchestrator.set_permission_gate(gate)` call added to bootstrap
+
+### Understander Integration
+- `core/orchestrator.py` — `Understander` now instantiated in `init_router()` alongside Planner
+- `_dispatch()` calls `Understander.understand()` for multi-step tool routes
+- `_should_use_script_mode()` now accepts optional `UnderstandingResult`:
+  - Primary signal: `intent=multi_step` AND `complexity=complex` AND `confidence >= 0.5` → script mode
+  - `complexity=simple` → explicitly skip script mode
+  - Low confidence → falls back to tool-count threshold
+
+### Validation / Testing
+- Updated `scripts/test_script_mode.py`: **35/35 tests passed**
+- 18 new tests covering:
+  - Config defaults, enabled toggle, max_script_lines propagation
+  - Pre-scan: HIGH detection, LOW-only empty, MEDIUM detection, CRITICAL exclusion, dedup, syntax error
+  - Batch confirm: accept/pre-approve, deny, clear, empty list
+  - Orchestrator: complex understanding → ON, simple → OFF, fallback to tool count, disabled config, low confidence
 
 ---
 
 ## 🔨 In Progress
 
-None — Phase 5 partial complete. Remaining Phase 5 items are separate work items.
+None blocked. Script mode is now production-wired with config, batch permissions, and Understander signals.
 
 Deferred items:
 - LangGraph migration (when `interrupt()` gates needed for complex workflows)
@@ -145,9 +229,9 @@ Deferred items:
 
 1. Calendar integration (CalDAV / Google Calendar)
 2. Email (IMAP/SMTP)
-3. Browser control (Playwright)
-4. Vision module (screenshot understanding)
-5. Sub-agent spawning
+3. Vision module (screenshot understanding)
+4. Sub-agent spawning
+5. Planner accepts UnderstandingResult (pass reformulated_query + tool_hints)
 
 ---
 
@@ -177,6 +261,8 @@ None.
 - *Feb 22 (S4): Phase 3 final — index_self(), .jarvis/ project context, wake.py stub.*
 - *Feb 22 (S5): Phase 4 — Self-improvement engine: FeedbackStore, SelfModel, self_tools (search_own_code, read_self_model, propose_edit, git_rollback), ReflectionEngine with periodic analysis + improvement proposals. All wired into bootstrap and CLI.*
 - *Feb 22 (S6): Phase 5 partial — 27 new tools (window mgmt, clipboard, keyboard/mouse, system monitor, screenshot, media control, notifications), 6 new Intent categories in orchestrator. Deps: pyautogui, pyperclip, Pillow, pywinauto, comtypes.*
+- *Feb 23 (S7): V3 orchestration design upgraded with programmatic tool calling mode. Implemented script_validator/tool_proxy/script_runner, added brain.generate_script(), orchestrator script branch + retry/fallback, tool stub export, and passing test suite (17/17).*
+- *Feb 23 (S8): Script-mode production hardening. ScriptModeConfig (8 fields) in config.py + dayzee.yaml. Config threaded into ScriptRunner/Validator/Brain/Orchestrator. Batch permission UX for HIGH-tier tools (pre_scan + batch_confirm + pre-approved bypass). Understander wired into orchestrator (complexity-based script-mode decision). 35/35 tests passing.*
 
 ---
 

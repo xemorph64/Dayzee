@@ -35,10 +35,11 @@ class PermissionGate:
     """Enforce tier-based access control before every tool execution.
 
     Attributes:
-        config:          Root DayzeeConfig.
-        _confirm_fn:     Callable(prompt: str) -> bool — injected from CLI.
-        _pin_fn:         Callable() -> str — injected from CLI (PIN entry).
-        _audit_log_path: Path to the JSONL audit log.
+        config:              Root DayzeeConfig.
+        _confirm_fn:         Callable(prompt: str) -> bool — injected from CLI.
+        _pin_fn:             Callable() -> str — injected from CLI (PIN entry).
+        _audit_log_path:     Path to the JSONL audit log.
+        _pre_approved_tools: Tools batch-approved for the current script execution.
     """
 
     def __init__(
@@ -61,6 +62,7 @@ class PermissionGate:
         self._pin_fn = pin_fn
         self._audit_log_path = config.security.audit_log_path
         self._audit_log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._pre_approved_tools: set[str] = set()
 
     # ------------------------------------------------------------------
     # Public interface
@@ -86,6 +88,11 @@ class PermissionGate:
         # --- LOW tier (or below threshold) → auto-allow ---
         if tier.value < threshold:
             self._write_audit(tool_name, tier, args, "ALLOW", "tier below threshold")
+            return True
+
+        # --- Pre-approved via batch confirm (script mode) → auto-allow ---
+        if tool_name in self._pre_approved_tools:
+            self._write_audit(tool_name, tier, args, "ALLOW", "batch pre-approved (script mode)")
             return True
 
         # --- CRITICAL tier → always requires PIN ---
@@ -124,6 +131,61 @@ class PermissionGate:
         else:
             self._write_audit(tool_name, tier, args, "DENY", "user denied")
             return False
+
+    # ------------------------------------------------------------------
+    # Batch confirmation for script mode
+    # ------------------------------------------------------------------
+
+    def batch_confirm_tools(self, tool_names: list[str], tier_names: list[str]) -> bool:
+        """Present a single confirmation prompt for multiple HIGH-tier tools.
+
+        Used by the script-mode pipeline to get upfront approval for all
+        HIGH-tier tool calls in a script, instead of interrupting mid-execution.
+
+        Args:
+            tool_names:  List of tool names that need confirmation.
+            tier_names:  Corresponding tier names (e.g. ["HIGH", "HIGH"]).
+
+        Returns:
+            True if the user approved all tools, False if denied.
+        """
+        if not tool_names:
+            return True
+
+        if self._confirm_fn is None:
+            logger.warning("Batch confirm denied — no confirm handler configured")
+            for name in tool_names:
+                self._write_audit(name, Tier.HIGH, {}, "DENY", "batch: no confirm handler")
+            return False
+
+        # Build a summary prompt
+        tool_list = "\n".join(
+            f"  • {name} ({tier})" for name, tier in zip(tool_names, tier_names)
+        )
+        prompt = (
+            f"[SCRIPT MODE] This script will call {len(tool_names)} restricted tool(s):\n"
+            f"{tool_list}\n"
+            f"  Allow all? (y/N)"
+        )
+        allowed = self._confirm_fn(prompt)
+
+        decision = "ALLOW" if allowed else "DENY"
+        reason = "batch: user confirmed" if allowed else "batch: user denied"
+        for name in tool_names:
+            self._write_audit(name, Tier.HIGH, {}, decision, reason)
+
+        if allowed:
+            self._pre_approved_tools.update(tool_names)
+
+        return allowed
+
+    def clear_pre_approved(self) -> None:
+        """Clear all batch pre-approved tool names.
+
+        Should be called after script execution completes (success or failure)
+        to ensure pre-approvals don't leak across executions.
+        """
+        self._pre_approved_tools.clear()
 
     # ------------------------------------------------------------------
     # Internal helpers

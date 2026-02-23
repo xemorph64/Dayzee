@@ -63,6 +63,53 @@ This costs ~4K tokens instead of 100K+. The model gets everything it needs.
 
 ---
 
+## Session 7+ Bootstrap (V3 Script Mode)
+
+When working on orchestration now, assume **hybrid execution**:
+- Direct planner flow for simple/single-step tool tasks
+- Script mode for complex multi-step workflows
+
+Open these tabs before touching orchestration code:
+- `core/orchestrator.py`
+- `core/brain.py`
+- `core/script_validator.py`
+- `core/tool_proxy.py`
+- `core/script_runner.py`
+- `tools/registry.py`
+- `.ai/V3_DESIGN.md`
+
+Use this first prompt for Session 7+ work:
+
+```
+Read @.ai/MASTER_CONTEXT.md, @COPILOT_CONTEXT.md, and @.ai/V3_DESIGN.md.
+I'm working on V3 hybrid orchestration (direct planner + script mode).
+Focus on safe programmatic tool calling via script_validator/tool_proxy/script_runner.
+Preserve PermissionGate behavior and fallback-to-planner on script failures.
+```
+
+---
+
+## Script-Mode Validation Checklist
+
+Run this checklist whenever you change script-mode code:
+
+1. **Imports compile**
+  - `python -c "from core.orchestrator import Orchestrator; print('OK')"`
+2. **Script safety policy holds**
+  - blocked imports (`os`, `subprocess`) fail validation
+  - blocked builtins (`exec`, `open`) fail validation
+3. **Programmatic execution works**
+  - scripts can call tool proxies in loops/conditionals
+  - final output comes from `result` (or stdout fallback)
+4. **Fallback behavior works**
+  - script failure path falls back to direct planner path
+5. **Run smoke tests**
+  - `python scripts/test_script_mode.py`
+
+If all five pass, docs/status can be updated confidently.
+
+---
+
 ## Copilot Strategy
 
 ### The Context Files Pattern
@@ -402,8 +449,11 @@ End session:
   git add .
   git commit -m "feat(scope): description"
   Update docs/ROADMAP.md checkboxes
+
+Script-mode smoke tests:
+  python scripts/test_script_mode.py
 ```
 
 ---
 
-*Last updated: February 2026*
+*Last updated: February 23, 2026*

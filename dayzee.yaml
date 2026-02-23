@@ -45,3 +45,14 @@
 # security:
 #   require_confirm_above: 1   # 0=always, 1=MEDIUM+, 2=HIGH+, 3=CRITICAL only
 #   audit_log_path: "data/logs/audit.jsonl"
+
+# --- Script mode (V3 programmatic tool calling) ---
+# script_mode:
+#   enabled: true                  # Kill switch — set false to disable script mode entirely
+#   timeout: 60.0                  # Max seconds before a running script is killed
+#   max_retries: 1                 # Retry attempts on script failure (0 = no retries)
+#   max_script_lines: 200          # Max allowed lines in a generated script
+#   min_tool_threshold: 3          # Min matched tools before script mode activates
+#   max_tier: 2                    # Max tool tier in scripts (0=LOW, 1=MEDIUM, 2=HIGH)
+#   excluded_tools: []             # Tool names to block from script mode
+#   generation_temperature: 0.2    # LLM temperature for script generation

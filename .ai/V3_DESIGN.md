@@ -1,7 +1,7 @@
 # Orchestrator V3 — Design Document
 
 **Created:** Feb 23, 2026 (Session 7)
-**Status:** Design Complete → Day 1 Implementation In Progress
+**Status:** Design Complete → Programmatic Tool-Calling Foundation Implemented (Session 7)
 **Reference:** `docs/REFERENCE.md` (OpenClaw / ClawBot architecture)
 
 ---
@@ -391,6 +391,251 @@ class UnderstandingResult:
 | JSON parsing failures in understand output | Same 4-level fallback as brain.py (direct → fenced → embedded → regex) |
 | Planner picks wrong tools despite filtering | Inline validation + retry with wider tool set |
 | Model swapping latency if using different quantizations | Use same model ID, just different prompts. Quantization variants pre-loaded. |
+
+---
+
+---
+
+## 12. Programmatic Tool Calling — Script Execution Mode
+
+### 12.1 Problem
+
+The current V3 Execute stage (Stage 3) runs tools **sequentially with one LLM
+re-sample per tool call**. For multi-step workflows this means:
+
+- N tool calls = N round trips through the LLM
+- Every intermediate result is added to conversation context (token waste)
+- No conditional logic, loops, or data filtering between steps
+- Latency scales linearly with step count
+
+### 12.2 Solution — Code-as-Action
+
+Instead of the Planner producing a JSON DAG of steps, for complex tasks the
+LLM generates a **Python script** that invokes tools as async functions. A
+local `ScriptRunner` executes the script in a sandboxed environment. When the
+script hits an `await tool_name(args)`, execution pauses, the real tool is
+called, the result is injected back, and the script continues.
+
+**Only the script's final output** enters the conversation context. All
+intermediate tool results stay inside the execution sandbox.
+
+### 12.3 Updated Pipeline — 4-Stage with Script Branch
+
+```
+┌────────────┐     ┌──────────┐     ┌────────────────────┐     ┌──────────┐
+│ UNDERSTAND │ ──► │   PLAN   │ ──► │     EXECUTE        │ ──► │ RESPOND  │
+│            │     │          │     │                    │     │          │
+│ Intent     │     │ Decide:  │     │ ┌── Direct Mode ──┐│     │ Compose  │
+│ Entities   │     │ Direct   │     │ │ 1-2 tool calls  ││     │ natural  │
+│ Complexity │     │  vs      │     │ │ (existing flow)  ││     │ response │
+│ Constraints│     │ Script   │     │ └─────────────────┘│     │          │
+└────────────┘     │ mode     │     │                    │     └──────────┘
+                   └──────────┘     │ ┌── Script Mode ──┐│
+                                    │ │ LLM generates   ││
+                                    │ │ Python script   ││
+                                    │ │   ↓             ││
+                                    │ │ ScriptValidator ││
+                                    │ │   ↓             ││
+                                    │ │ ScriptRunner    ││
+                                    │ │ (exec + proxy)  ││
+                                    │ │   ↓             ││
+                                    │ │ final output    ││
+                                    │ └─────────────────┘│
+                                    └────────────────────┘
+```
+
+### 12.4 Mode Selection — When Script vs Direct
+
+| Condition | Mode | Rationale |
+|---|---|---|
+| `intent == "conversation"` | Chat (no tools) | No tools needed |
+| `intent == "single_tool"` | Direct | One tool call, no logic needed |
+| `intent == "multi_step"` AND `len(steps) <= 2` AND no conditionals | Direct | Simple enough for sequential |
+| `intent == "multi_step"` AND `len(steps) >= 3` | **Script** | Enough complexity to benefit |
+| Any task with loops, conditionals, or data processing | **Script** | Cannot express in JSON plan |
+| Any task involving bulk/batch operations | **Script** | Loops are native in code |
+| Safety-critical tools (CRITICAL tier) | Direct | Permission gate needs explicit confirmation per call |
+
+The Planner decides the mode based on `UnderstandingResult.complexity` and
+the number of `tool_hints`. If it chooses script mode, it asks the LLM to
+generate a Python script instead of a JSON plan.
+
+### 12.5 New Components
+
+#### `core/script_runner.py` — Async Execution Engine
+
+Responsibilities:
+- Accept a Python code string from the LLM
+- Inject tool proxy functions into the script's namespace
+- Execute the script using `exec()` in a restricted `globals` dict
+- Capture the final output (`result` variable or last expression)
+- Enforce timeout (default 60s, configurable)
+- Catch and report errors cleanly
+
+```python
+@dataclass
+class ScriptResult:
+    """Output from script execution."""
+    success: bool
+    output: str           # Final output — what goes into conversation context
+    error: str = ""       # Error message if failed
+    tool_calls: list[dict] = field(default_factory=list)  # Log of all tool calls made
+    execution_time: float = 0.0
+```
+
+#### `core/tool_proxy.py` — Sandboxed Tool Callables
+
+For each registered tool, generates a **synchronous proxy function** that:
+1. Validates args against the tool's schema
+2. Checks permissions via PermissionGate
+3. Calls the real tool handler via ToolRegistry.execute()
+4. Returns the result as a Python object (dict/str/list)
+5. Logs the call (but does NOT add to conversation context)
+
+The proxy functions are injected into the script's execution namespace:
+```python
+# Script sees this:
+result = web_search(query="hackathons near me", num_results=5)
+# Proxy intercepts → validates → calls real tool → returns result
+```
+
+Tool stubs are generated with full type signatures so the LLM knows
+exactly what each function accepts and returns:
+```python
+def web_search(query: str, num_results: int = 5) -> list[dict]:
+    """Search the web. Returns [{"title": str, "url": str, "snippet": str}, ...]"""
+
+def write_file(path: str, content: str) -> dict:
+    """Write content to a file. Returns {"success": bool, "path": str}"""
+
+def browse_url(url: str) -> dict:
+    """Navigate browser to URL. Returns {"success": bool, "title": str, "url": str}"""
+```
+
+#### `core/script_validator.py` — AST Safety Checks
+
+Before execution, validates the script at the AST level:
+- **Import whitelist:** Only `json`, `re`, `math`, `datetime`, `collections` allowed
+- **Blocked builtins:** No `exec`, `eval`, `__import__`, `open`, `compile`, `globals`, `locals`
+- **No subprocess/os access:** Blocks `os.system`, `subprocess`, `shutil.rmtree`, etc.
+- **No network access:** All network goes through tool proxies, never `urllib`/`requests`
+- **Max script length:** 200 lines (prevents runaway generation)
+- **No class definitions:** Scripts should be flat procedural code
+
+### 12.6 Script Generation Prompt
+
+Added to the system prompt when script mode is selected:
+
+```
+When the task requires 3+ tool calls, loops, filtering, or conditionals,
+write a Python script that uses the available tools as regular functions.
+
+RULES:
+1. Tools are available as regular functions (NOT async) — call them directly
+2. Assign your final answer to a variable called `result`
+3. Keep scripts simple and flat — no classes, no nested functions
+4. Use loops and conditionals freely for data processing
+5. Only import from: json, re, math, datetime, collections
+6. Do NOT use: open(), exec(), eval(), os, subprocess, requests
+7. Tool return values are Python objects (dicts, lists, strings)
+
+AVAILABLE TOOL FUNCTIONS:
+{tool_stubs}
+
+EXAMPLE SCRIPT:
+```python
+# Task: Search for hackathons and save to file
+search_results = web_search(query="upcoming hackathons 2026", num_results=10)
+# Filter for relevant results
+relevant = [r for r in search_results if "hackathon" in r.get("title", "").lower()]
+# Format as text
+lines = []
+for r in relevant[:5]:
+    lines.append(f"- {r['title']}: {r['url']}")
+formatted = "\\n".join(lines)
+# Save to file
+write_file(path="hackathons.txt", content=formatted)
+result = f"Found {len(relevant)} hackathons, saved top 5 to hackathons.txt"
+```
+```
+
+### 12.7 Context Window Management
+
+```
+Conversation context (what the LLM sees):
+  [user message]
+  [script_execution_result: final `result` variable ONLY]
+  [assistant: natural language response]
+
+NOT in context:
+  - The generated script itself (optional — can be excluded)
+  - Intermediate tool call results
+  - Script stdout/stderr (unless it IS the final output)
+```
+
+**Token savings:** A 5-tool workflow that currently adds ~5,000 tokens of
+intermediate results now adds ~200 tokens of final output.
+
+### 12.8 Error Handling
+
+| Scenario | Recovery |
+|---|---|
+| Syntax error in generated code | Return error to LLM, request 1 retry |
+| Tool call with bad args | Proxy returns error dict → script can handle or crash |
+| Tool denied by PermissionGate | Halt script, return permission error |
+| Script timeout (> 60s) | Kill execution, return timeout error |
+| Runtime exception | Catch traceback, return to LLM for retry |
+| Max retries (1) exhausted | Fall back to Direct mode |
+
+### 12.9 Security Integration
+
+- PermissionGate checks happen **inside each tool proxy call**, not at script level
+- CRITICAL tier tools are **excluded from script mode** — they always go through Direct mode
+  with explicit user confirmation
+- Script namespace has **no access** to: filesystem (except via `file_ops` proxy),
+  network (except via tool proxies), system (except via `system_info` proxy)
+- Restricted builtins dict (no `__import__`, `exec`, `eval`, `open`, `compile`)
+
+### 12.10 Tool Tier Classification for Script Mode
+
+| Tier | Script Mode? | Rationale |
+|---|---|---|
+| LOW (read_file, web_search, system_info, ...) | ✅ Yes | Safe, idempotent |
+| MEDIUM (write_file, run_python, clipboard, ...) | ✅ Yes | Proxy logs + audits |
+| HIGH (open_app, type_text, click_at, ...) | ⚠️ Conditional | Script must pre-declare; user confirms ALL at start |
+| CRITICAL (propose_edit, git_rollback, ...) | ❌ Never | Always Direct mode with PIN |
+
+### 12.11 Model Capability Notes (7b/14b)
+
+For smaller local models:
+- Keep scripts **simple** — flat sequential code, minimal nesting
+- Provide **2-3 example scripts** in the system prompt
+- Tool return types must be **explicit** (typed stubs with docstrings)
+- If model fails script generation twice → auto-fallback to Direct mode
+- Encourage `result = ...` pattern over complex output methods
+
+### 12.12 Files to Create/Modify
+
+| File | Action | Purpose |
+|---|---|---|
+| `core/script_runner.py` | **NEW** | Script execution engine |
+| `core/tool_proxy.py` | **NEW** | Generates sandboxed tool proxy functions |
+| `core/script_validator.py` | **NEW** | AST-level safety checks |
+| `core/orchestrator.py` | **MODIFY** | Add script-mode branch in dispatch |
+| `core/brain.py` | **MODIFY** | Add `generate_script()` method with tool stubs |
+| `tools/registry.py` | **MODIFY** | Add `get_tool_stubs()` for typed function signatures |
+| `memory/conversation.py` | **Keep** | No change — script results excluded at orchestrator level |
+| `dayzee.yaml` | **MODIFY** | Add `script_mode` config section |
+
+### 12.13 Implementation Plan
+
+| Day | Task |
+|---|---|
+| Day 1 | `core/script_validator.py` + `core/tool_proxy.py` |
+| Day 2 | `core/script_runner.py` |
+| Day 3 | `tools/registry.py` updates + `core/brain.py` script generation |
+| Day 4 | `core/orchestrator.py` script-mode branch wiring |
+| Day 5 | Integration testing + edge cases |
 
 ---
 

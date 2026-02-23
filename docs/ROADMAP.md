@@ -159,11 +159,23 @@ If this works: first heartbeat confirmed. Everything after is iteration.
 - [ ] Calendar integration (CalDAV or Google Calendar API)
 - [ ] Email (IMAP/SMTP, send with Tier 2 confirmation)
 - [x] Browser control (Playwright) — 6 tools: browse_url, browse_search, browse_extract, browse_click, browse_fill, browse_screenshot + BROWSER intent
+- [x] V3 programmatic tool-calling foundation:
+  - `core/script_validator.py` (AST safety checks)
+  - `core/tool_proxy.py` (sandboxed tool proxies + typed stubs)
+  - `core/script_runner.py` (restricted script execution + timeout)
+  - `core/brain.py` script generation (`generate_script`)
+  - `core/orchestrator.py` script-mode branch with retry/fallback
+- [x] V3 script-mode production hardening:
+  - `ScriptModeConfig` in `core/config.py` + `dayzee.yaml` (8 configurable fields)
+  - Config threaded into ScriptRunner/Validator/Brain/Orchestrator
+  - Batch permission UX for HIGH-tier tools (`pre_scan_high_tier_tools` + `batch_confirm_tools`)
+  - `Understander` wired into orchestrator (complexity-based script-mode decision)
+  - 35/35 tests passing
 - [ ] Vision Module (`LLaVA-v1.6` or `Moondream2`) for screenshot understanding
 - [ ] Spawn sub-agents for complex multi-step tasks
 - [ ] VS Code extension for native IDE integration (longer term)
 
-**Phase 5 partial complete.** 33 tools across 8 modules, 7 intent categories. Browser control added (Playwright). Remaining: calendar, email, vision, sub-agents.
+**Phase 5 partial complete.** 33 tools across 8 modules, 7 intent categories. Browser control complete, V3 programmatic tool-calling foundation implemented and production-hardened (config, batch permissions, Understander integration). Remaining: calendar, email, vision, sub-agents.
 
 ---
 
@@ -209,4 +221,4 @@ See [DECISIONS.md](DECISIONS.md) for decisions that have already been made.
 
 ---
 
-*Last updated: February 22, 2026 — Phase 4 self-improvement core complete*
+*Last updated: February 23, 2026 — Phase 5 partial + V3 programmatic tool-calling foundation implemented*

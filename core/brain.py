@@ -236,6 +236,138 @@ class Brain:
         logger.warning("call_tool(): model did not return recoverable tool JSON: {!r}", raw[:200])
         return None
 
+    def generate_script(
+        self,
+        task: str,
+        tool_stubs: str,
+        history: Optional[list[dict]] = None,
+    ) -> Optional[str]:
+        """Ask the LLM to generate a Python script that uses tool functions.
+
+        Used by the programmatic tool calling system. Instead of producing
+        a JSON plan, the LLM writes a Python script that calls tool
+        functions directly, with loops, conditionals, and data processing.
+
+        The script must:
+          - Call tools as regular functions (not async).
+          - Assign the final answer to a variable called `result`.
+          - Use only allowed imports (json, re, math, datetime, collections).
+          - NOT use open(), exec(), eval(), os, subprocess, requests.
+
+        Args:
+            task:       The user's request (reformulated by the Understander).
+            tool_stubs: Typed function stubs for available tools (from
+                        ToolProxyGenerator.get_tool_stubs()).
+            history:    Optional recent conversation context.
+
+        Returns:
+            Python source code string, or None if the model didn't
+            produce a valid script.
+
+        Raises:
+            OllamaNotRunningError: If Ollama is unreachable.
+        """
+        preset = self._get_preset("tools")
+
+        script_prompt = (
+            "You are a script generator. Write a Python script to accomplish the task.\n\n"
+            "RULES:\n"
+            "1. Tools are available as regular functions — call them directly\n"
+            "2. Assign your final answer to a variable called `result`\n"
+            "3. Keep the script simple and flat — no classes, no nested functions\n"
+            "4. Use loops and conditionals freely for data processing\n"
+            "5. Only import from: json, re, math, datetime, collections\n"
+            "6. Do NOT use: open(), exec(), eval(), os, subprocess, requests\n"
+            "7. Tool functions return strings — parse them as needed\n"
+            "8. Output ONLY the Python code, no explanations, no markdown fences\n\n"
+            f"AVAILABLE TOOL FUNCTIONS:\n{tool_stubs}\n\n"
+            "EXAMPLE SCRIPT:\n"
+            "# Task: Search for hackathons and save to file\n"
+            'search_results = web_search(query="upcoming hackathons 2026", num_results=10)\n'
+            "# Process results\n"
+            'lines = search_results.split("\\n")\n'
+            'relevant = [line for line in lines if "hackathon" in line.lower()]\n'
+            'formatted = "\\n".join(relevant[:5])\n'
+            "# Save to file\n"
+            'write_file(path="hackathons.txt", content=formatted)\n'
+            'result = f"Found {len(relevant)} hackathons, saved top 5 to hackathons.txt"\n\n'
+            f"TASK: {task}\n\n"
+            "Write the Python script now:"
+        )
+
+        # Add conversation context if available
+        context_messages: list[dict] = []
+        if history:
+            # Include last 3 exchanges for context
+            recent = history[-6:]
+            for msg in recent:
+                content = msg.get("content", "")
+                if len(content) > 200:
+                    content = content[:200] + "..."
+                context_messages.append({"role": msg["role"], "content": content})
+
+        context_messages.append({"role": "user", "content": script_prompt})
+
+        messages = self._build_messages(context_messages, preset)
+
+        kwargs: dict = dict(
+            model=preset.name,
+            messages=messages,
+            stream=False,
+            options={"temperature": self.config.script_mode.generation_temperature},
+        )
+        if self._supports_think(preset.name):
+            kwargs["think"] = False  # Scripts don't need reasoning tokens
+
+        logger.debug("generate_script() | task: {!r}", task[:80])
+
+        try:
+            response = self._client.chat(**kwargs)  # type: ignore[call-overload]
+        except httpx.ConnectError as exc:
+            raise OllamaNotRunningError(
+                f"Lost connection to Ollama at {self.config.ollama_host}."
+            ) from exc
+
+        raw: str = (response.message.content or "").strip()
+        logger.debug("generate_script() raw response: {} chars", len(raw))
+
+        if not raw:
+            return None
+
+        # Strip markdown fences if present
+        code = self._strip_script_fences(raw)
+
+        if not code.strip():
+            return None
+
+        return code
+
+    @staticmethod
+    def _strip_script_fences(code: str) -> str:
+        """Strip markdown code fences from generated script output.
+
+        Handles ```python, ```py, and plain ``` fences.
+
+        Args:
+            code: Potentially fence-wrapped code string.
+
+        Returns:
+            Clean Python code without fences.
+        """
+        lines = code.strip().splitlines()
+        if not lines:
+            return ""
+
+        # Strip leading fence
+        if lines[0].strip().startswith("```"):
+            lines = lines[1:]
+
+        # Strip trailing fence
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+
+        return "\n".join(lines)
+
     def count_tokens(self, text: str) -> int:
         """Estimate the token count for a string.
 

@@ -40,6 +40,10 @@ from core.brain import Brain
 from core.config import DayzeeConfig
 from core.semantic_router import SemanticRouter, RouteResult
 from core.planner import Planner, ExecutionPlan
+from core.script_runner import ScriptRunner, ScriptResult
+from core.tool_proxy import ToolProxyGenerator
+from core.understand import Understander, UnderstandingResult
+from tools.registry import Tier
 
 
 # ---------------------------------------------------------------------------
@@ -109,8 +113,11 @@ class Orchestrator:
         self._memory = None
         self._vector_store = None
         self._project_context = None
+        self._permission_gate = None
         self._router: SemanticRouter | None = None
         self._planner: Planner | None = None
+        self._script_runner: ScriptRunner | None = None
+        self._understander: Understander | None = None
 
     # ------------------------------------------------------------------
     # Boot-time initialisation
@@ -129,7 +136,8 @@ class Orchestrator:
         if self._tools is not None:
             self._router.index_tools(self._tools)
             self._planner = Planner(self.brain, self._tools)
-            logger.info("Orchestrator V2: SemanticRouter + Planner initialised")
+            self._understander = Understander(self.brain, router=self._router)
+            logger.info("Orchestrator V2: SemanticRouter + Planner + Understander initialised")
         else:
             logger.warning("Orchestrator V2: router initialised WITHOUT tools")
 
@@ -234,10 +242,33 @@ class Orchestrator:
             yield from self.brain.chat(history, mode="chat")
             return
 
-        # mode == "tools" — decide between direct execution and planner
+        # mode == "tools" — decide between script execution, planner, or ReAct
         if route.mode == "tools" and self._planner is not None:
+            # Run the Understander for complexity signals (non-blocking fallback)
+            understanding: UnderstandingResult | None = None
+            if self._understander is not None and route.is_multi_step:
+                try:
+                    understanding = self._understander.understand(user_input, history)
+                    logger.debug(
+                        "Understander: intent={}, complexity={}, confidence={:.2f}",
+                        understanding.intent,
+                        understanding.complexity,
+                        understanding.confidence,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Understander failed (non-fatal): {}", exc)
+
+            if route.is_multi_step and self._should_use_script_mode(route, understanding):
+                # Complex multi-step → Script mode (programmatic tool calling)
+                logger.debug("Dispatch: multi-step → Script mode")
+                script_result = self._execute_script_mode(user_input, route, history)
+                if script_result is not None:
+                    yield from script_result
+                    return
+                logger.debug("Script mode failed/unavailable, falling back to Planner")
+
             if route.is_multi_step:
-                # Complex query → LLM planner
+                # Complex query → LLM planner (direct mode)
                 logger.debug("Dispatch: multi-step → Planner")
                 plan = self._planner.make_plan(user_input, route.tools)
                 if plan.steps:
@@ -510,6 +541,14 @@ class Orchestrator:
         """
         self._project_context = project_context
 
+    def set_permission_gate(self, gate) -> None:
+        """Attach a PermissionGate for script-mode batch confirmation.
+
+        Args:
+            gate: A PermissionGate instance from security/permissions.py.
+        """
+        self._permission_gate = gate
+
     # ------------------------------------------------------------------
     # Internal: RAG context retrieval
     # ------------------------------------------------------------------
@@ -598,6 +637,213 @@ class Orchestrator:
             "Relevant context from memory (use if helpful, ignore if not):\n"
             f"{context}"
         )
+
+    # ------------------------------------------------------------------
+    # Internal: Script mode (programmatic tool calling)
+    # ------------------------------------------------------------------
+
+    def _should_use_script_mode(
+        self,
+        route: RouteResult,
+        understanding: UnderstandingResult | None = None,
+    ) -> bool:
+        """Decide whether to use script mode for this query.
+
+        Uses V3 Understander signals when available: if the Understander
+        classifies the query as intent=multi_step AND complexity=complex,
+        script mode is preferred.  Falls back to the route tool-count
+        threshold when the Understander is unavailable or low-confidence.
+
+        Script mode is NOT used for:
+          - Simple single-tool queries
+          - Queries involving only 1-2 tools (direct planner is simpler)
+          - When ScriptRunner is not initialised
+          - When config.script_mode.enabled is False
+
+        Args:
+            route:         The SemanticRouter result.
+            understanding: Optional UnderstandingResult from the Understander.
+
+        Returns:
+            True if script mode should be attempted.
+        """
+        if self._tools is None:
+            return False
+
+        # Global kill switch from config
+        if not self.config.script_mode.enabled:
+            return False
+
+        if not route.is_multi_step:
+            return False
+
+        # Primary signal: Understander complexity classification
+        if understanding is not None and understanding.confidence >= 0.5:
+            if understanding.intent == "multi_step" and understanding.complexity == "complex":
+                logger.debug(
+                    "Script mode: Understander says multi_step+complex (confidence={:.2f})",
+                    understanding.confidence,
+                )
+                return True
+            # Understander says it's NOT complex → skip script mode
+            if understanding.complexity == "simple":
+                return False
+
+        # Fallback: tool-count threshold from config
+        if len(route.tools) < self.config.script_mode.min_tool_threshold:
+            return False
+
+        return True
+
+    def _execute_script_mode(
+        self,
+        user_input: str,
+        route: RouteResult,
+        history: list[dict],
+    ) -> Generator[str, None, None] | None:
+        """Attempt to execute a query using programmatic tool calling.
+
+        Full flow:
+          1. Get tool stubs from registry.
+          2. Ask Brain to generate a Python script.
+          3. Execute via ScriptRunner.
+          4. If successful, stream the final answer using the script output.
+          5. If failed and retryable, retry once.
+          6. If still failed, return None to fall back to direct planner.
+
+        Args:
+            user_input: Original user query.
+            route:      SemanticRouter result.
+            history:    Conversation history.
+
+        Returns:
+            A generator of response tokens, or None if script mode failed.
+        """
+        if self._tools is None:
+            return None
+
+        # Initialise ScriptRunner on demand — using config values
+        if self._script_runner is None:
+            sm = self.config.script_mode
+            self._script_runner = ScriptRunner(
+                self._tools,
+                timeout=sm.timeout,
+                max_retries=sm.max_retries,
+                max_tier=Tier(sm.max_tier),
+                excluded_tools=set(sm.excluded_tools),
+                max_script_lines=sm.max_script_lines,
+            )
+
+        # Get typed tool stubs for the LLM prompt
+        try:
+            tool_stubs = self._tools.get_tool_stubs()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Script mode: failed to get tool stubs: {}", exc)
+            return None
+
+        # Ask the LLM to generate a script
+        logger.debug("Script mode: generating script for: {!r}", user_input[:80])
+        try:
+            script_code = self.brain.generate_script(
+                task=user_input,
+                tool_stubs=tool_stubs,
+                history=history,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Script mode: script generation failed: {}", exc)
+            return None
+
+        if not script_code:
+            logger.debug("Script mode: LLM returned no script")
+            return None
+
+        logger.debug("Script mode: generated script ({} chars)", len(script_code))
+
+        # Pre-scan for HIGH-tier tools and batch-confirm if needed
+        if self._permission_gate is not None:
+            high_tools = self._script_runner.pre_scan_high_tier_tools(script_code)
+            if high_tools:
+                tool_names = [t[0] for t in high_tools]
+                tier_names = [t[1] for t in high_tools]
+                logger.debug("Script mode: found {} restricted tool(s): {}", len(high_tools), tool_names)
+                if not self._permission_gate.batch_confirm_tools(tool_names, tier_names):
+                    logger.info("Script mode: user denied batch confirmation — falling back to planner")
+                    self._permission_gate.clear_pre_approved()
+                    return None
+
+        # Execute the script
+        result = self._script_runner.execute(script_code)
+
+        # Clean up pre-approvals after execution
+        if self._permission_gate is not None:
+            self._permission_gate.clear_pre_approved()
+
+        # Retry once if failed and retryable
+        if not result.success and self._script_runner.can_retry(result):
+            logger.debug("Script mode: retrying after error: {}", result.error[:100])
+            retry_task = (
+                f"{user_input}\n\n"
+                f"PREVIOUS ATTEMPT FAILED with error:\n{result.error}\n\n"
+                "Fix the error and try again."
+            )
+            try:
+                retry_code = self.brain.generate_script(
+                    task=retry_task,
+                    tool_stubs=tool_stubs,
+                    history=history,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Script mode: retry generation failed: {}", exc)
+                return None
+
+            if retry_code:
+                # Batch-confirm HIGH tools in retry script too
+                if self._permission_gate is not None:
+                    high_tools = self._script_runner.pre_scan_high_tier_tools(retry_code)
+                    if high_tools:
+                        tool_names = [t[0] for t in high_tools]
+                        tier_names = [t[1] for t in high_tools]
+                        if not self._permission_gate.batch_confirm_tools(tool_names, tier_names):
+                            logger.info("Script mode: user denied retry batch — falling back")
+                            self._permission_gate.clear_pre_approved()
+                            return None
+
+                result = self._script_runner.execute(retry_code)
+                result.retried = True
+
+                # Clean up retry pre-approvals
+                if self._permission_gate is not None:
+                    self._permission_gate.clear_pre_approved()
+
+        if not result.success:
+            logger.info(
+                "Script mode: failed after {} tool calls — falling back to planner. Error: {}",
+                len(result.tool_calls), result.error[:200],
+            )
+            return None
+
+        # Success — stream the final answer
+        logger.info(
+            "Script mode: SUCCESS | {} tool calls | {:.1f}s | {} chars output",
+            len(result.tool_calls), result.execution_time, len(result.output),
+        )
+
+        # Build final response from script output
+        def stream_script_response() -> Generator[str, None, None]:
+            """Use the LLM to compose a natural response from script output."""
+            final_history = list(history)
+            final_history.append({
+                "role": "user",
+                "content": (
+                    f"I executed a script to handle your request. "
+                    f"Here is the result:\n\n{result.output}\n\n"
+                    f"Original request: {user_input}\n\n"
+                    f"Now provide a clear, helpful response based on this data."
+                ),
+            })
+            yield from self.brain.chat(final_history, mode="chat")
+
+        return stream_script_response()
 
     # ------------------------------------------------------------------
     # Internal: ReAct loop

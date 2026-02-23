@@ -258,6 +258,24 @@ class ToolRegistry:
         """
         return sorted(self._registry.keys())
 
+    def get_tool_stubs(self, tier_limit: Tier = Tier.HIGH) -> str:
+        """Return typed Python function stubs for tools, for LLM prompts.
+
+        Generates function signatures with type hints and docstrings
+        so the LLM knows exactly what each tool accepts and returns
+        when writing programmatic scripts.
+
+        Args:
+            tier_limit: Only include tools with tier <= this value.
+
+        Returns:
+            Multi-line string of function stub definitions.
+        """
+        from core.tool_proxy import ToolProxyGenerator
+
+        proxy_gen = ToolProxyGenerator(self, max_tier=tier_limit)
+        return proxy_gen.get_tool_stubs()
+
 
 # ---------------------------------------------------------------------------
 # Internal helpers

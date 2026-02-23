@@ -162,6 +162,40 @@ class PathConfig:
 # ---------------------------------------------------------------------------
 
 @dataclass
+class ScriptModeConfig:
+    """Configuration for V3 programmatic tool calling (script mode).
+
+    Script mode lets the LLM generate Python scripts that call tool
+    functions directly instead of producing JSON plans. These settings
+    control safety limits, execution policy, and the kill switch.
+
+    Attributes:
+        enabled:                Global on/off toggle for script mode.
+        timeout:                Max seconds before a script is killed.
+        max_retries:            Max retry attempts on script failure.
+        max_script_lines:       Maximum allowed lines in a generated script.
+        min_tool_threshold:     Minimum matched tools before script mode activates.
+        max_tier:               Maximum tool tier allowed in scripts (int value of Tier enum).
+                                0 = LOW, 1 = MEDIUM, 2 = HIGH. CRITICAL (3) is never allowed.
+        excluded_tools:         Tool names to exclude from script mode entirely.
+        generation_temperature: LLM temperature for script generation.
+    """
+
+    enabled: bool = True
+    timeout: float = 60.0
+    max_retries: int = 1
+    max_script_lines: int = 200
+    min_tool_threshold: int = 3
+    max_tier: int = 2  # Tier.HIGH
+    excluded_tools: list[str] = field(default_factory=list)
+    generation_temperature: float = 0.2
+
+
+# ---------------------------------------------------------------------------
+# Security configuration
+# ---------------------------------------------------------------------------
+
+@dataclass
 class SecurityConfig:
     """Security and permission settings.
 
@@ -190,16 +224,18 @@ class DayzeeConfig:
     the codebase simple: every component accepts a DayzeeConfig.
 
     Attributes:
-        model:    LLM role presets.
-        paths:    File system paths.
-        security: Permission and audit settings.
+        model:       LLM role presets.
+        paths:       File system paths.
+        security:    Permission and audit settings.
+        script_mode: V3 programmatic tool calling settings.
         ollama_host: Base URL for the Ollama API server.
-        debug:    Enable verbose debug logging when True.
+        debug:       Enable verbose debug logging when True.
     """
 
     model: ModelPresets = field(default_factory=ModelPresets)
     paths: PathConfig = field(default_factory=PathConfig)
     security: SecurityConfig = field(default_factory=SecurityConfig)
+    script_mode: ScriptModeConfig = field(default_factory=ScriptModeConfig)
     ollama_host: str = "http://localhost:11434"
     debug: bool = False
 
@@ -261,6 +297,13 @@ def load_config(config_path: Optional[Path] = None) -> DayzeeConfig:
             if hasattr(cfg.security, k):
                 val = Path(v) if k == "audit_log_path" else v
                 setattr(cfg.security, k, val)
+
+    # Override script_mode config
+    if "script_mode" in data:
+        for k, v in data["script_mode"].items():
+            if hasattr(cfg.script_mode, k):
+                # excluded_tools can come in as YAML list — store as-is
+                setattr(cfg.script_mode, k, v)
 
     return cfg
 

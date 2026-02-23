@@ -172,9 +172,10 @@ def bootstrap(args: argparse.Namespace):
     reflection = ReflectionEngine(cfg, brain, feedback_store, self_model)
     cli.set_reflection_engine(reflection)
 
-    # Security — wire PermissionGate into tool registry
+    # Security — wire PermissionGate into tool registry and orchestrator
     gate = PermissionGate(cfg, confirm_fn=cli.confirm, pin_fn=cli.prompt_pin)
     tools.set_permission_gate(gate)
+    orchestrator.set_permission_gate(gate)
 
     return cli, orchestrator, cfg
 

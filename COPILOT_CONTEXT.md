@@ -42,12 +42,15 @@ dayzee/
 ├── dayzee.yaml                 ← Config overrides (all commented = safe defaults)
 ├── core/
 │   ├── config.py               ← IMPLEMENTED: DayzeeConfig, load_config(), save_config()
-│   ├── brain.py                ← IMPLEMENTED: Ollama wrapper (streaming, think, call_tool)
-│   ├── orchestrator.py        ← IMPLEMENTED: intent classification + ReAct loop + 14 intents
+│   ├── brain.py                ← IMPLEMENTED: Ollama wrapper (streaming, think, call_tool, generate_script)
+│   ├── orchestrator.py        ← IMPLEMENTED: semantic routing + planner + ReAct fallback + script-mode branch
+│   ├── script_validator.py     ← IMPLEMENTED: AST validator for generated scripts (programmatic mode)
+│   ├── tool_proxy.py           ← IMPLEMENTED: sandboxed tool call proxies + typed stub generation
+│   ├── script_runner.py        ← IMPLEMENTED: restricted script execution + timeout + output capture
 │   ├── self_model.py           ← IMPLEMENTED: Living markdown self-model (strengths/weaknesses/prefs)
 │   └── reflection.py          ← IMPLEMENTED: ReflectionEngine (periodic analysis, improvement proposals)
 ├── tools/
-│   ├── registry.py             ← IMPLEMENTED: @tool decorator, ToolRegistry, Tier enum
+│   ├── registry.py             ← IMPLEMENTED: @tool decorator, ToolRegistry, Tier enum, get_tool_stubs()
 │   ├── file_ops.py             ← IMPLEMENTED: read_file, write_file, list_dir
 │   ├── web_search.py           ← IMPLEMENTED: DuckDuckGo search (ddgs package)
 │   ├── code_runner.py          ← IMPLEMENTED: run_python (sandboxed subprocess)
@@ -140,7 +143,7 @@ dayzee/
 **Phase 2 — ✅ COMPLETE (Security + Voice)**
 **Phase 3 — ✅ COMPLETE (Memory + Project Awareness)**
 **Phase 4 — ✅ CORE COMPLETE (Self-Improvement Engine)**
-**Phase 5 — PARTIAL (Rich Tool Ecosystem: 27 tools, 7 modules, 6 new intents)**
+**Phase 5 — PARTIAL (Rich Tool Ecosystem: 33 tools, 8 modules, 7 intents + V3 script-mode production-hardened)**
 
 **What's built:**
 - ✅ `core/brain.py` — Ollama wrapper with streaming, `think=True/False`, `call_tool()` JSON parse
@@ -169,8 +172,9 @@ ollama.chat(model="qwen3:8b", messages=[...], stream=True, think=True)   # reaso
 
 **Power plan note:** Must be on High Performance. Balanced plan = 2-6 t/s instead of 23 t/s.
 
-**Phase 5 (partial):** 27 new tools — window management, clipboard, keyboard/mouse, system monitoring, screenshots, media control, notifications. 6 new intent categories.
-**Next up (Phase 5 remaining):** Calendar integration, email, browser control, vision module, sub-agents.
+**Phase 5 (partial):** 33 tools — window management, clipboard, keyboard/mouse, system monitoring, screenshots, media control, notifications, browser control.
+**V3 orchestration update (Session 7):** Added programmatic tool-calling foundation (script validation + tool proxies + script runner + orchestrator script branch).
+**Next up (Phase 5 remaining):** Calendar integration, email, vision module, sub-agents, script-mode production hardening.
 
 **Voice mode:** `python main.py --voice` — always-on REPL with mic → STT → LLM → TTS → speaker.
 
@@ -206,4 +210,4 @@ Full decision log: [docs/DECISIONS.md](docs/DECISIONS.md)
 ---
 
 *Keep this file open. Reference with `@COPILOT_CONTEXT.md` in Copilot Chat.*
-*Last updated: February 2026 (Phase 5 rich tool ecosystem partial — 27 tools, 7 modules)*
+*Last updated: February 23, 2026 (Phase 5 partial + V3 programmatic tool-calling foundation)*

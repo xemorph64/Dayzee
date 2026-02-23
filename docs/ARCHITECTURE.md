@@ -1,6 +1,6 @@
 # Architecture — How Dayzee Works
 
-> *A multi-model specialist system, coordinated by LangGraph, running entirely locally.*
+> *A multi-model specialist system, coordinated by a custom Python orchestrator (LangGraph planned), running entirely locally.*
 
 ---
 
@@ -74,22 +74,24 @@ Instead of loading a single 70B model (which would be ~1 token/second on this ha
 
 ---
 
-## Request Lifecycle
+## Request Lifecycle (Current: V3 Hybrid)
 
 ```
 [Voice / Text Input]
     ↓
 [Silero VAD + Whisper STT]  ← voice path only
     ↓
-[Orchestrator: Intent Classification]
+[Orchestrator: Understand + Route]
     ↓
 [Memory Retrieval: semantic + episodic context injected]
     ↓
-[Orchestrator: Route to Specialist + Plan Steps]
+[Orchestrator: Plan]
     ↓
-[Specialist ReAct Loop: Reason → Tool Call → Observe → Reason]
+[Execution Branch]
+    ├─ Direct mode: planner steps → tool calls
+    └─ Script mode: LLM script → ScriptValidator → ScriptRunner → tool proxies
     ↓
-[Security Gate: interrupt() if Tier 2+]  ←── user approves/authenticates
+[Security Gate: PermissionGate tier checks before tool execution]
     ↓
 [Action Executor: tool runs, result captured]
     ↓
@@ -104,9 +106,29 @@ Instead of loading a single 70B model (which would be ~1 token/second on this ha
 [Output to user]
 ```
 
+### Programmatic Tool Calling (Session 7)
+
+For complex multi-step workflows, Dayzee can now execute a single model-generated
+Python script locally instead of forcing one model round-trip per tool call.
+
+Core components:
+- `core/script_validator.py` — AST-level safety policy enforcement
+- `core/tool_proxy.py` — sandboxed callable wrappers around registered tools
+- `core/script_runner.py` — restricted execution, timeout, output capture
+
+Benefits:
+- Fewer model round trips for multi-step tasks
+- Loops/conditionals/filtering happen inside script execution
+- Intermediate tool outputs stay out of long-term conversation context
+- Retry/fallback path to direct planner remains available
+
 ---
 
 ## Orchestration Framework: LangGraph
+
+> **Current status:** Dayzee is currently running a custom Python orchestration loop
+> with SemanticRouter + Planner + fallback ReAct + script mode. LangGraph remains
+> a planned migration target for richer interrupt/state graphs.
 
 LangGraph is the core state machine. Every specialist is a subgraph. The Orchestrator subgraph routes to the right specialist and coordinates multi-specialist flows.
 

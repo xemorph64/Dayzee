@@ -1,6 +1,6 @@
 # Dayzee — Master Project Context
 > Feed this file to ANY new AI conversation. ~3K tokens. Replaces 100K+ of chat history.
-> **Last updated:** February 22, 2026 | **Phase:** 5 — Rich Tool Ecosystem (partial) | Phase 1–4 ✅ COMPLETE
+> **Last updated:** February 23, 2026 | **Phase:** 5 — Rich Tool Ecosystem (partial) + V3 script-mode production-hardened | Phase 1–4 ✅ COMPLETE
 
 ---
 
@@ -80,9 +80,12 @@ ollama.chat(model="qwen3:8b", ..., think=True)   # reasoning tasks only
 ## Codebase — What Exists Now
 
 ```
-core/config.py          ← IMPLEMENTED — DayzeeConfig, load_config(), save_config()
-core/brain.py           ← IMPLEMENTED — chat(), think(), call_tool(), trim_history(), model fallback
-core/orchestrator.py    ← IMPLEMENTED — classify_intent(), run(), _react_loop()
+core/config.py          ← IMPLEMENTED — DayzeeConfig, ScriptModeConfig, load_config(), save_config()
+core/brain.py           ← IMPLEMENTED — chat(), think(), call_tool(), generate_script(), trim_history(), model fallback
+core/orchestrator.py    ← IMPLEMENTED — semantic routing + planner + fallback ReAct + script-mode branch + Understander integration
+core/script_validator.py← IMPLEMENTED — AST safety checks for generated scripts
+core/tool_proxy.py      ← IMPLEMENTED — sandboxed tool proxy generation + typed tool stubs
+core/script_runner.py   ← IMPLEMENTED — restricted script execution + timeout + output capture
 tools/registry.py       ← IMPLEMENTED — @tool decorator, ToolRegistry, Tier enum, execute() + PermissionGate
 tools/file_ops.py       ← IMPLEMENTED — read_file (LOW), write_file (MEDIUM), list_dir (LOW)
 tools/web_search.py     ← IMPLEMENTED — web_search (LOW, ddgs package)
