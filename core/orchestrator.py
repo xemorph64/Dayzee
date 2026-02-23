@@ -1,18 +1,19 @@
 """
-core/orchestrator.py — Semantic routing, planning, and task execution.
+core/orchestrator.py — V3 four-stage orchestration pipeline.
 
-The Orchestrator is Dayzee's 'manager'. It:
-  1. Routes the user's query via semantic embedding similarity (SemanticRouter).
-  2. For simple queries: dispatches directly to chat / reason / code / single tool.
-  3. For complex queries: asks the LLM Planner to produce an ExecutionPlan,
-     then runs each step, forwarding results between them.
-  4. Returns a final answer.
+The Orchestrator is Dayzee's 'manager'. It drives every user request
+through a focused 4-stage pipeline:
 
-V2 architecture (replaces keyword heuristics):
-  - SemanticRouter embeds all tool descriptions + mode anchors at boot.
-  - Query is embedded and compared via cosine similarity.
-  - Multi-step detection triggers the Planner (extra LLM call).
-  - Simple single-tool queries skip planning for speed.
+  1. UNDERSTAND  — classify intent, extract entities, reformulate query
+  2. PLAN        — select relevant tools, build a validated execution plan
+  3. EXECUTE     — run each step via Act/Observe/Reflect
+  4. RESPOND     — compose a natural-language answer from tool outputs
+
+Fast paths let simple queries skip expensive stages:
+  - conversation  → brain.chat() directly  (0 tool calls)
+  - clarification → ask the user           (0 tool calls)
+  - single_tool   → plan 1 step → execute → respond
+  - code / reason → brain.chat(mode=…)     (0 tool calls)
 
 Usage:
     from core.config import load_config
@@ -23,9 +24,9 @@ Usage:
     brain = Brain(cfg)
     orch = Orchestrator(cfg, brain)
     orch.set_tools(tools)
-    orch.init_router()  # embed tool descriptions
+    orch.init_router()
 
-    for token in orch.run("visit github.com and check my repos"):
+    for token in orch.run("search hackathons and save to file"):
         print(token, end="", flush=True)
 """
 
@@ -38,8 +39,9 @@ from loguru import logger
 
 from core.brain import Brain
 from core.config import DayzeeConfig
-from core.semantic_router import SemanticRouter, RouteResult
+from core.executor import Executor, ExecutionResult
 from core.planner import Planner, ExecutionPlan
+from core.semantic_router import SemanticRouter, RouteResult
 from core.script_runner import ScriptRunner, ScriptResult
 from core.tool_proxy import ToolProxyGenerator
 from core.understand import Understander, UnderstandingResult
@@ -47,15 +49,14 @@ from tools.registry import Tier
 
 
 # ---------------------------------------------------------------------------
-# Intent categories  (kept for backward compat + logging; no longer drives dispatch)
+# Intent categories  (kept for logging + backward-compatible API surface)
 # ---------------------------------------------------------------------------
 
 class Intent(str, Enum):
     """High-level categories of user requests.
 
-    NOTE: As of V2, intent classification is handled by the SemanticRouter
-    (embedding similarity) NOT keyword heuristics.  This enum remains for
-    logging, metrics, and backward-compatible API surface.
+    Intent classification is now handled by the Understander (Stage 1).
+    This enum is used for logging, metrics, and backward compatibility.
     """
 
     CHAT = "chat"
@@ -81,12 +82,13 @@ class Intent(str, Enum):
 # ---------------------------------------------------------------------------
 
 class Orchestrator:
-    """Manage the full lifecycle of a user request.
+    """Manage the full lifecycle of a user request via 4-stage pipeline.
 
-    V2 architecture:
-      - SemanticRouter for intent detection (embedding similarity).
-      - Planner for multi-step task decomposition (LLM call).
-      - Direct execution for simple single-tool queries.
+    V3 architecture:
+      1. Understander  — intent + entities + complexity from 1 LLM call
+      2. Planner       — focused plan with only relevant tool schemas
+      3. Executor      — Act/Observe/Reflect per step with error recovery
+      4. Responder     — LLM composes answer from tool outputs
 
     Attributes:
         config:        Root DayzeeConfig.
@@ -94,8 +96,10 @@ class Orchestrator:
         _tools:        Registered tool executor (set via set_tools).
         _memory:       Conversation memory instance (set via set_memory).
         _vector_store: ChromaDB vector store for RAG (set via set_vector_store).
-        _router:       SemanticRouter for embedding-based routing.
-        _planner:      Planner for multi-step task planning.
+        _router:       SemanticRouter for embedding-based fast-path signal.
+        _planner:      Planner for execution plan generation.
+        _executor:     Executor for Act/Observe/Reflect tool execution.
+        _understander: Understander for intent/entity classification.
     """
 
     MAX_REACT_ITERATIONS = 6  # Hard cap for fallback ReAct loop
@@ -116,6 +120,7 @@ class Orchestrator:
         self._permission_gate = None
         self._router: SemanticRouter | None = None
         self._planner: Planner | None = None
+        self._executor: Executor | None = None
         self._script_runner: ScriptRunner | None = None
         self._understander: Understander | None = None
 
@@ -124,36 +129,40 @@ class Orchestrator:
     # ------------------------------------------------------------------
 
     def init_router(self) -> None:
-        """Initialise the SemanticRouter and Planner.
+        """Initialise all V3 pipeline components.
 
         Must be called AFTER set_tools() — needs the tool registry to
-        embed tool descriptions.
+        embed tool descriptions and create the Executor.
         """
         if self._tools is None:
-            logger.warning("init_router() called before set_tools(); router will have no tools")
+            logger.warning("init_router() called before set_tools(); pipeline will have no tools")
 
         self._router = SemanticRouter(self.config)
         if self._tools is not None:
             self._router.index_tools(self._tools)
             self._planner = Planner(self.brain, self._tools)
+            self._executor = Executor(self._tools)
             self._understander = Understander(self.brain, router=self._router)
-            logger.info("Orchestrator V2: SemanticRouter + Planner + Understander initialised")
+            logger.info("Orchestrator V3: Understander + Planner + Executor initialised ({} tools)",
+                        len(self._tools.list_tools()))
         else:
-            logger.warning("Orchestrator V2: router initialised WITHOUT tools")
+            logger.warning("Orchestrator V3: pipeline initialised WITHOUT tools")
 
     # ------------------------------------------------------------------
     # Public interface
     # ------------------------------------------------------------------
 
     def run(self, user_input: str) -> Generator[str, None, None]:
-        """Process a user message and stream the response.
+        """Process a user message through the V3 4-stage pipeline.
 
-        V2 workflow:
-          1. Retrieve relevant memory / RAG context.
-          2. Route via SemanticRouter (embedding similarity).
-          3. If simple → dispatch directly (chat / reason / code / single tool).
-          4. If complex → Planner builds ExecutionPlan → execute steps → answer.
-          5. Persist the exchange to memory.
+        Flow:
+          1. Retrieve memory/RAG context.
+          2. UNDERSTAND — classify intent, extract entities, reformulate.
+          3. Fast-path check (conversation / clarification / code / reason).
+          4. PLAN — build execution plan from understanding.
+          5. EXECUTE — Act/Observe/Reflect per step.
+          6. RESPOND — compose natural-language answer from results.
+          7. Persist to memory.
 
         Args:
             user_input: Raw text from the user.
@@ -181,19 +190,27 @@ class Orchestrator:
 
         history.append({"role": "user", "content": augmented_input})
 
-        # --- Semantic routing ---
-        if self._router is not None:
-            route = self._router.route(user_input)
-        else:
-            # Fallback: no router initialised — use keyword classifier
-            logger.warning("SemanticRouter not available, using keyword fallback")
-            intent = self._keyword_classify_intent(user_input)
-            route = self._intent_to_route(intent)
+        # ----------------------------------------------------------
+        # Stage 1: UNDERSTAND
+        # ----------------------------------------------------------
+        understanding: UnderstandingResult | None = None
+        if self._understander is not None:
+            try:
+                understanding = self._understander.understand(user_input, history)
+                logger.info(
+                    "Stage 1 [Understand]: intent={}, complexity={}, confidence={:.2f}, hints={}",
+                    understanding.intent, understanding.complexity,
+                    understanding.confidence, understanding.tool_hints[:3],
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Understander failed (falling back to router): {}", exc)
 
-        logger.debug("Route: mode={}, tools={}, multi_step={}", route.mode, route.tools[:3], route.is_multi_step)
-
-        # --- Dispatch ---
-        response_tokens = list(self._dispatch(route, user_input, history))
+        # ----------------------------------------------------------
+        # Fast paths (skip Plan + Execute when not needed)
+        # ----------------------------------------------------------
+        response_tokens = list(self._fast_path_or_full_pipeline(
+            understanding, user_input, history,
+        ))
 
         response_text = "".join(response_tokens)
 
@@ -205,31 +222,105 @@ class Orchestrator:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Memory persistence failed: {}", exc)
 
-        # Auto-detect user preferences and store them in vector memory
+        # Auto-detect user preferences and store in vector memory
         self._detect_and_store_preference(user_input)
 
         yield from iter(response_tokens)
 
     # ------------------------------------------------------------------
-    # Dispatch
+    # V3 pipeline dispatch
     # ------------------------------------------------------------------
 
-    def _dispatch(
+    def _fast_path_or_full_pipeline(
         self,
-        route: RouteResult,
+        understanding: UnderstandingResult | None,
         user_input: str,
         history: list[dict],
     ) -> Generator[str, None, None]:
-        """Dispatch a routed query to the appropriate handler.
+        """Route through fast paths or the full plan→execute→respond pipeline.
+
+        Fast paths (bypass planning + execution):
+          - conversation  → brain.chat()
+          - clarification → ask user for more info
+          - code          → brain.chat(mode="code")
+          - reason        → brain.think()
+
+        Full pipeline:
+          - single_tool or multi_step → plan → execute → respond
 
         Args:
-            route:      Result from SemanticRouter.
-            user_input: Original user query.
-            history:    Conversation history including current user turn.
+            understanding: Stage 1 result (may be None if Understander failed).
+            user_input:    Original user query.
+            history:       Conversation history including current user turn.
 
         Yields:
             Response tokens.
         """
+        # If Understander produced a result, use intent-based routing
+        if understanding is not None and understanding.confidence >= 0.4:
+            intent = understanding.intent
+
+            # --- Conversation fast path ---
+            if intent == "conversation":
+                logger.debug("Fast path: conversation → brain.chat()")
+                yield from self.brain.chat(history, mode="chat")
+                return
+
+            # --- Clarification fast path ---
+            if intent == "clarification_needed":
+                logger.debug("Fast path: clarification_needed → asking user")
+                clarification = (
+                    understanding.reformulated_query
+                    or "Could you clarify what you'd like me to do?"
+                )
+                yield clarification
+                return
+
+            # --- Code fast path ---
+            if self._is_code_intent(understanding):
+                logger.debug("Fast path: code → brain.chat(mode='code')")
+                yield from self.brain.chat(history, mode="code")
+                return
+
+            # --- Reason fast path ---
+            if self._is_reason_intent(understanding):
+                logger.debug("Fast path: reason → brain.think()")
+                yield from self.brain.think(user_input)
+                return
+
+            # --- Tool intents: single_tool or multi_step ---
+            if intent in ("single_tool", "multi_step"):
+                # Script mode for complex multi-step queries
+                if (intent == "multi_step"
+                        and understanding.complexity == "complex"
+                        and self._should_use_script_mode(understanding)):
+                    logger.debug("Dispatch: multi_step+complex → Script mode")
+                    script_result = self._execute_script_mode(user_input, history)
+                    if script_result is not None:
+                        yield from script_result
+                        return
+                    logger.debug("Script mode failed, falling back to Plan+Execute")
+
+                # Full pipeline: Plan → Execute → Respond
+                yield from self._plan_execute_respond(understanding, user_input, history)
+                return
+
+        # ----------------------------------------------------------
+        # Fallback: Understander unavailable or low confidence
+        # Use SemanticRouter (V2 compat) to decide dispatch
+        # ----------------------------------------------------------
+        logger.debug("Understander unavailable or low confidence — using router fallback")
+
+        if self._router is not None:
+            route = self._router.route(user_input)
+        else:
+            # No router: use keyword fallback
+            intent_enum = self._keyword_classify_intent(user_input)
+            route = self._intent_to_route(intent_enum)
+
+        logger.debug("Router fallback: mode={}, tools={}, multi_step={}",
+                      route.mode, route.tools[:3], route.is_multi_step)
+
         if route.mode == "reason":
             yield from self.brain.think(user_input)
             return
@@ -242,56 +333,174 @@ class Orchestrator:
             yield from self.brain.chat(history, mode="chat")
             return
 
-        # mode == "tools" — decide between script execution, planner, or ReAct
+        # mode == "tools" — build a minimal understanding and run pipeline
         if route.mode == "tools" and self._planner is not None:
-            # Run the Understander for complexity signals (non-blocking fallback)
-            understanding: UnderstandingResult | None = None
-            if self._understander is not None and route.is_multi_step:
-                try:
-                    understanding = self._understander.understand(user_input, history)
-                    logger.debug(
-                        "Understander: intent={}, complexity={}, confidence={:.2f}",
-                        understanding.intent,
-                        understanding.complexity,
-                        understanding.confidence,
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("Understander failed (non-fatal): {}", exc)
+            # Create a minimal UnderstandingResult from router info
+            fallback_understanding = UnderstandingResult(
+                intent="multi_step" if route.is_multi_step else "single_tool",
+                complexity="complex" if route.is_multi_step else "simple",
+                reformulated_query=user_input,
+                tool_hints=route.tools[:5],
+                confidence=0.3,
+            )
+            yield from self._plan_execute_respond(fallback_understanding, user_input, history)
+            return
 
-            if route.is_multi_step and self._should_use_script_mode(route, understanding):
-                # Complex multi-step → Script mode (programmatic tool calling)
-                logger.debug("Dispatch: multi-step → Script mode")
-                script_result = self._execute_script_mode(user_input, route, history)
-                if script_result is not None:
-                    yield from script_result
-                    return
-                logger.debug("Script mode failed/unavailable, falling back to Planner")
-
-            if route.is_multi_step:
-                # Complex query → LLM planner (direct mode)
-                logger.debug("Dispatch: multi-step → Planner")
-                plan = self._planner.make_plan(user_input, route.tools)
-                if plan.steps:
-                    yield from self._planner.execute_plan(plan, history, user_input)
-                    return
-                else:
-                    # Planner returned empty plan — fall through to ReAct
-                    logger.debug("Planner returned empty plan, trying ReAct fallback")
-
-            # Simple single-tool → plan with 1 step (still uses planner for consistency)
-            logger.debug("Dispatch: single/few tools → Planner (simple)")
-            plan = self._planner.make_plan(user_input, route.tools)
-            if plan.steps:
-                yield from self._planner.execute_plan(plan, history, user_input)
-                return
-
-        # Fallback: ReAct loop (if planner unavailable or returned empty)
+        # ReAct loop (last resort — no planner available)
         if self._tools is not None:
             yield from self._react_loop(user_input, history)
             return
 
         # Ultimate fallback: just chat
         yield from self.brain.chat(history, mode="chat")
+
+    # ------------------------------------------------------------------
+    # V3 Stages 2-4: Plan → Execute → Respond
+    # ------------------------------------------------------------------
+
+    def _plan_execute_respond(
+        self,
+        understanding: UnderstandingResult,
+        user_input: str,
+        history: list[dict],
+    ) -> Generator[str, None, None]:
+        """Run Stages 2-4 of the V3 pipeline.
+
+        Stage 2 (Plan):    Build an ExecutionPlan from the UnderstandingResult.
+        Stage 3 (Execute): Run each step via Act/Observe/Reflect.
+        Stage 4 (Respond): Compose a natural-language answer from results.
+
+        Args:
+            understanding: Stage 1 result.
+            user_input:    Original query.
+            history:       Conversation history.
+
+        Yields:
+            Response tokens.
+        """
+        if self._planner is None or self._executor is None:
+            logger.warning("Planner or Executor not initialised — falling back to chat")
+            yield from self.brain.chat(history, mode="chat")
+            return
+
+        # ----------------------------------------------------------
+        # Stage 2: PLAN
+        # ----------------------------------------------------------
+        try:
+            plan = self._planner.plan(understanding, original_query=user_input)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Planner failed: {} — falling back to chat", exc)
+            yield from self.brain.chat(history, mode="chat")
+            return
+
+        if not plan.steps:
+            logger.debug("Planner returned empty plan → brain.chat()")
+            yield from self.brain.chat(history, mode="chat")
+            return
+
+        logger.info(
+            "Stage 2 [Plan]: {} step(s), summary={!r}",
+            len(plan.steps), plan.summary[:60],
+        )
+
+        # ----------------------------------------------------------
+        # Stage 3: EXECUTE
+        # ----------------------------------------------------------
+        try:
+            exec_result = self._executor.execute(plan)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Executor failed: {} — falling back to chat", exc)
+            yield from self.brain.chat(history, mode="chat")
+            return
+
+        logger.info(
+            "Stage 3 [Execute]: {}/{} steps succeeded, {:.0f}ms total",
+            sum(1 for r in exec_result.step_results if r.succeeded),
+            len(exec_result.step_results),
+            exec_result.total_duration_ms,
+        )
+
+        # ----------------------------------------------------------
+        # Stage 4: RESPOND
+        # ----------------------------------------------------------
+        yield from self._compose_response(exec_result, user_input, history)
+
+    # ------------------------------------------------------------------
+    # Stage 4: Response composition
+    # ------------------------------------------------------------------
+
+    def _compose_response(
+        self,
+        exec_result: ExecutionResult,
+        user_input: str,
+        history: list[dict],
+    ) -> Generator[str, None, None]:
+        """Compose a natural-language response from execution results.
+
+        Uses one final brain.chat() call with the execution summary
+        injected into the conversation. The LLM sees ONLY the tool
+        outputs, not the original tool schemas — keeping the prompt lean.
+
+        Args:
+            exec_result: Structured results from Stage 3.
+            user_input:  Original user query.
+            history:     Conversation history.
+
+        Yields:
+            Response tokens.
+        """
+        summary = exec_result.summary_block
+
+        # If all steps failed, include a hint for the LLM
+        if not exec_result.all_succeeded:
+            failed_count = sum(1 for r in exec_result.step_results if not r.succeeded)
+            total_count = len(exec_result.step_results)
+            summary += (
+                f"\n\nNote: {failed_count}/{total_count} step(s) failed. "
+                "Explain what succeeded, what failed, and suggest alternatives."
+            )
+
+        respond_history = list(history)
+        respond_history.append({
+            "role": "user",
+            "content": (
+                f"I executed the following actions for the user's request:\n\n"
+                f"{summary}\n\n"
+                f"Original request: {user_input}\n\n"
+                f"Now provide a clear, helpful response to the user based on the results above. "
+                f"Be concise and refer to the data directly."
+            ),
+        })
+
+        logger.debug("Stage 4 [Respond]: composing answer from {} step result(s)",
+                      len(exec_result.step_results))
+        yield from self.brain.chat(respond_history, mode="chat")
+
+    # ------------------------------------------------------------------
+    # Intent helper methods
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _is_code_intent(understanding: UnderstandingResult) -> bool:
+        """Check if the understanding suggests a code-generation task."""
+        code_hints = {"code", "code_runner", "run_code", "write_code", "debug"}
+        if any(h in code_hints for h in understanding.tool_hints):
+            return True
+        # Check reformulated query for code patterns
+        q = understanding.reformulated_query.lower()
+        return any(kw in q for kw in (
+            "write a function", "debug this", "fix the code",
+            "write code", "implement", "refactor",
+        ))
+
+    @staticmethod
+    def _is_reason_intent(understanding: UnderstandingResult) -> bool:
+        """Check if the understanding suggests a reasoning/analysis task."""
+        q = understanding.reformulated_query.lower()
+        return any(kw in q for kw in (
+            "think through", "step by step", "analyze",
+            "explain why", "reason about", "pros and cons",
+        ))
 
     def _intent_to_route(self, intent: Intent) -> RouteResult:
         """Convert a keyword-classified Intent to a RouteResult for dispatch.
@@ -644,25 +853,16 @@ class Orchestrator:
 
     def _should_use_script_mode(
         self,
-        route: RouteResult,
-        understanding: UnderstandingResult | None = None,
+        understanding: UnderstandingResult,
     ) -> bool:
         """Decide whether to use script mode for this query.
 
-        Uses V3 Understander signals when available: if the Understander
-        classifies the query as intent=multi_step AND complexity=complex,
-        script mode is preferred.  Falls back to the route tool-count
-        threshold when the Understander is unavailable or low-confidence.
-
-        Script mode is NOT used for:
-          - Simple single-tool queries
-          - Queries involving only 1-2 tools (direct planner is simpler)
-          - When ScriptRunner is not initialised
-          - When config.script_mode.enabled is False
+        Script mode (programmatic tool calling via generated Python script)
+        is used when the Understander classifies the query as multi_step
+        AND complex, AND the user hasn't disabled it.
 
         Args:
-            route:         The SemanticRouter result.
-            understanding: Optional UnderstandingResult from the Understander.
+            understanding: Stage 1 result from the Understander.
 
         Returns:
             True if script mode should be attempted.
@@ -674,31 +874,20 @@ class Orchestrator:
         if not self.config.script_mode.enabled:
             return False
 
-        if not route.is_multi_step:
-            return False
-
-        # Primary signal: Understander complexity classification
-        if understanding is not None and understanding.confidence >= 0.5:
+        # Primary signal: Understander classification
+        if understanding.confidence >= 0.5:
             if understanding.intent == "multi_step" and understanding.complexity == "complex":
                 logger.debug(
                     "Script mode: Understander says multi_step+complex (confidence={:.2f})",
                     understanding.confidence,
                 )
                 return True
-            # Understander says it's NOT complex → skip script mode
-            if understanding.complexity == "simple":
-                return False
 
-        # Fallback: tool-count threshold from config
-        if len(route.tools) < self.config.script_mode.min_tool_threshold:
-            return False
-
-        return True
+        return False
 
     def _execute_script_mode(
         self,
         user_input: str,
-        route: RouteResult,
         history: list[dict],
     ) -> Generator[str, None, None] | None:
         """Attempt to execute a query using programmatic tool calling.
@@ -713,7 +902,6 @@ class Orchestrator:
 
         Args:
             user_input: Original user query.
-            route:      SemanticRouter result.
             history:    Conversation history.
 
         Returns:
@@ -820,6 +1008,11 @@ class Orchestrator:
                 "Script mode: failed after {} tool calls — falling back to planner. Error: {}",
                 len(result.tool_calls), result.error[:200],
             )
+            return None
+
+        # Guard: if script "succeeded" but made 0 tool calls, it didn't do anything useful
+        if len(result.tool_calls) == 0:
+            logger.info("Script mode: 0 tool calls despite 'success' — falling back to Plan+Execute")
             return None
 
         # Success — stream the final answer
