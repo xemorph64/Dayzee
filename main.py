@@ -144,6 +144,13 @@ def bootstrap(args: argparse.Namespace):
     orchestrator.set_vector_store(vector_store)
     orchestrator.set_project_context(project_context)
 
+    # Initialise Semantic Router + Planner (V2 orchestration)
+    # Must be called AFTER set_tools() so tool descriptions can be embedded.
+    try:
+        orchestrator.init_router()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Semantic router init failed (keyword fallback active): {}", exc)
+
     # CLI (created before PermissionGate because it provides confirm/pin callbacks)
     cli = CLI(cfg, orchestrator)
     cli.set_vector_store(vector_store)

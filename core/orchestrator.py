@@ -1,15 +1,18 @@
 """
-core/orchestrator.py — Intent classification, routing, and the agent loop.
+core/orchestrator.py — Semantic routing, planning, and task execution.
 
 The Orchestrator is Dayzee's 'manager'. It:
-  1. Classifies what the user wants (intent detection).
-  2. Decides which specialist mode or tool to use.
-  3. Runs the ReAct loop: Reason → Tool Call → Observe → Reason → …
+  1. Routes the user's query via semantic embedding similarity (SemanticRouter).
+  2. For simple queries: dispatches directly to chat / reason / code / single tool.
+  3. For complex queries: asks the LLM Planner to produce an ExecutionPlan,
+     then runs each step, forwarding results between them.
   4. Returns a final answer.
 
-Phase 1 implementation: custom Python (no LangGraph).
-LangGraph migration is scheduled for Phase 3 when interrupt() gates and
-state persistence are needed. See ADR-008.
+V2 architecture (replaces keyword heuristics):
+  - SemanticRouter embeds all tool descriptions + mode anchors at boot.
+  - Query is embedded and compared via cosine similarity.
+  - Multi-step detection triggers the Planner (extra LLM call).
+  - Simple single-tool queries skip planning for speed.
 
 Usage:
     from core.config import load_config
@@ -19,8 +22,10 @@ Usage:
     cfg = load_config()
     brain = Brain(cfg)
     orch = Orchestrator(cfg, brain)
+    orch.set_tools(tools)
+    orch.init_router()  # embed tool descriptions
 
-    for token in orch.run("read main.py and explain it"):
+    for token in orch.run("visit github.com and check my repos"):
         print(token, end="", flush=True)
 """
 
@@ -33,34 +38,20 @@ from loguru import logger
 
 from core.brain import Brain
 from core.config import DayzeeConfig
+from core.semantic_router import SemanticRouter, RouteResult
+from core.planner import Planner, ExecutionPlan
 
 
 # ---------------------------------------------------------------------------
-# Intent categories
+# Intent categories  (kept for backward compat + logging; no longer drives dispatch)
 # ---------------------------------------------------------------------------
 
 class Intent(str, Enum):
     """High-level categories of user requests.
 
-    Used by the Orchestrator to decide which mode or specialist to invoke.
-
-    Values:
-        CHAT:        Casual conversation, quick Q&A, no tools needed.
-        REASON:      Complex multi-step reasoning, brainstorming.
-        CODE:        Write, debug, or review code.
-        FILE:        Read, write, or search files on disk.
-        SYSTEM:      Query or control the operating system (RAM, CPU, processes).
-        WEB:         Fetch or search information from the internet.
-        RUN_CODE:    Execute a code snippet in a sandboxed subprocess.
-        APP_CONTROL: Open, close, or interact with a Windows application.
-        WINDOW:      List, focus, resize, minimize, maximize windows.
-        CLIPBOARD:   Read or write the system clipboard.
-        KEYBOARD:    Type text, press hotkeys, click, scroll.
-        MEDIA:       Play/pause, next/prev, volume, mute.
-        SCREENSHOT:  Capture the screen or locate images on screen.
-        NOTIFICATION:Send desktop notifications or set timers.
-        BROWSER:     Browse a URL, scrape web-page content, fill forms, click.
-        UNKNOWN:     Intent could not be determined; fall back to CHAT.
+    NOTE: As of V2, intent classification is handled by the SemanticRouter
+    (embedding similarity) NOT keyword heuristics.  This enum remains for
+    logging, metrics, and backward-compatible API surface.
     """
 
     CHAT = "chat"
@@ -88,15 +79,22 @@ class Intent(str, Enum):
 class Orchestrator:
     """Manage the full lifecycle of a user request.
 
+    V2 architecture:
+      - SemanticRouter for intent detection (embedding similarity).
+      - Planner for multi-step task decomposition (LLM call).
+      - Direct execution for simple single-tool queries.
+
     Attributes:
         config:        Root DayzeeConfig.
         brain:         Brain instance for LLM calls.
         _tools:        Registered tool executor (set via set_tools).
         _memory:       Conversation memory instance (set via set_memory).
         _vector_store: ChromaDB vector store for RAG (set via set_vector_store).
+        _router:       SemanticRouter for embedding-based routing.
+        _planner:      Planner for multi-step task planning.
     """
 
-    MAX_REACT_ITERATIONS = 6  # Hard cap on Reason→Act cycles per request
+    MAX_REACT_ITERATIONS = 6  # Hard cap for fallback ReAct loop
 
     def __init__(self, config: DayzeeConfig, brain: Brain) -> None:
         """Initialise the Orchestrator.
@@ -111,6 +109,29 @@ class Orchestrator:
         self._memory = None
         self._vector_store = None
         self._project_context = None
+        self._router: SemanticRouter | None = None
+        self._planner: Planner | None = None
+
+    # ------------------------------------------------------------------
+    # Boot-time initialisation
+    # ------------------------------------------------------------------
+
+    def init_router(self) -> None:
+        """Initialise the SemanticRouter and Planner.
+
+        Must be called AFTER set_tools() — needs the tool registry to
+        embed tool descriptions.
+        """
+        if self._tools is None:
+            logger.warning("init_router() called before set_tools(); router will have no tools")
+
+        self._router = SemanticRouter(self.config)
+        if self._tools is not None:
+            self._router.index_tools(self._tools)
+            self._planner = Planner(self.brain, self._tools)
+            logger.info("Orchestrator V2: SemanticRouter + Planner initialised")
+        else:
+            logger.warning("Orchestrator V2: router initialised WITHOUT tools")
 
     # ------------------------------------------------------------------
     # Public interface
@@ -119,11 +140,11 @@ class Orchestrator:
     def run(self, user_input: str) -> Generator[str, None, None]:
         """Process a user message and stream the response.
 
-        Workflow:
-          1. Retrieve relevant memory context.
-          2. Classify intent.
-          3. Dispatch to the appropriate handler (chat / tool loop / etc.).
-          4. Stream tokens to the caller.
+        V2 workflow:
+          1. Retrieve relevant memory / RAG context.
+          2. Route via SemanticRouter (embedding similarity).
+          3. If simple → dispatch directly (chat / reason / code / single tool).
+          4. If complex → Planner builds ExecutionPlan → execute steps → answer.
           5. Persist the exchange to memory.
 
         Args:
@@ -133,9 +154,6 @@ class Orchestrator:
             String tokens forming the assistant's response.
         """
         logger.debug("Orchestrator.run() | input: {!r}", user_input[:80])
-
-        intent = self.classify_intent(user_input)
-        logger.debug("Intent classified as: {}", intent.value)
 
         # Build message history from memory
         history: list[dict] = []
@@ -155,22 +173,19 @@ class Orchestrator:
 
         history.append({"role": "user", "content": augmented_input})
 
-        # --- Dispatch ---
-        tool_intents = {
-            Intent.FILE, Intent.SYSTEM, Intent.WEB, Intent.RUN_CODE,
-            Intent.APP_CONTROL, Intent.WINDOW, Intent.CLIPBOARD,
-            Intent.KEYBOARD, Intent.MEDIA, Intent.SCREENSHOT,
-            Intent.NOTIFICATION, Intent.BROWSER,
-        }
-
-        if intent in tool_intents and self._tools is not None:
-            response_tokens = list(self._react_loop(user_input, intent, history))
-        elif intent == Intent.REASON:
-            response_tokens = list(self.brain.think(user_input))
+        # --- Semantic routing ---
+        if self._router is not None:
+            route = self._router.route(user_input)
         else:
-            # CHAT, CODE, UNKNOWN — just chat
-            mode = "code" if intent == Intent.CODE else "chat"
-            response_tokens = list(self.brain.chat(history, mode=mode))
+            # Fallback: no router initialised — use keyword classifier
+            logger.warning("SemanticRouter not available, using keyword fallback")
+            intent = self._keyword_classify_intent(user_input)
+            route = self._intent_to_route(intent)
+
+        logger.debug("Route: mode={}, tools={}, multi_step={}", route.mode, route.tools[:3], route.is_multi_step)
+
+        # --- Dispatch ---
+        response_tokens = list(self._dispatch(route, user_input, history))
 
         response_text = "".join(response_tokens)
 
@@ -187,11 +202,150 @@ class Orchestrator:
 
         yield from iter(response_tokens)
 
-    def classify_intent(self, user_input: str) -> Intent:
-        """Classify the user's intent using a fast heuristic + LLM pass.
+    # ------------------------------------------------------------------
+    # Dispatch
+    # ------------------------------------------------------------------
 
-        Phase 1 implementation: keyword heuristics first (fast, no LLM call),
-        then fall back to an LLM classification call for ambiguous inputs.
+    def _dispatch(
+        self,
+        route: RouteResult,
+        user_input: str,
+        history: list[dict],
+    ) -> Generator[str, None, None]:
+        """Dispatch a routed query to the appropriate handler.
+
+        Args:
+            route:      Result from SemanticRouter.
+            user_input: Original user query.
+            history:    Conversation history including current user turn.
+
+        Yields:
+            Response tokens.
+        """
+        if route.mode == "reason":
+            yield from self.brain.think(user_input)
+            return
+
+        if route.mode == "code":
+            yield from self.brain.chat(history, mode="code")
+            return
+
+        if route.mode == "chat":
+            yield from self.brain.chat(history, mode="chat")
+            return
+
+        # mode == "tools" — decide between direct execution and planner
+        if route.mode == "tools" and self._planner is not None:
+            if route.is_multi_step:
+                # Complex query → LLM planner
+                logger.debug("Dispatch: multi-step → Planner")
+                plan = self._planner.make_plan(user_input, route.tools)
+                if plan.steps:
+                    yield from self._planner.execute_plan(plan, history, user_input)
+                    return
+                else:
+                    # Planner returned empty plan — fall through to ReAct
+                    logger.debug("Planner returned empty plan, trying ReAct fallback")
+
+            # Simple single-tool → plan with 1 step (still uses planner for consistency)
+            logger.debug("Dispatch: single/few tools → Planner (simple)")
+            plan = self._planner.make_plan(user_input, route.tools)
+            if plan.steps:
+                yield from self._planner.execute_plan(plan, history, user_input)
+                return
+
+        # Fallback: ReAct loop (if planner unavailable or returned empty)
+        if self._tools is not None:
+            yield from self._react_loop(user_input, history)
+            return
+
+        # Ultimate fallback: just chat
+        yield from self.brain.chat(history, mode="chat")
+
+    def _intent_to_route(self, intent: Intent) -> RouteResult:
+        """Convert a keyword-classified Intent to a RouteResult for dispatch.
+
+        Used as a fallback when the SemanticRouter is not available.
+
+        Args:
+            intent: Classified Intent enum value.
+
+        Returns:
+            A RouteResult compatible with _dispatch().
+        """
+        tool_intents = {
+            Intent.FILE, Intent.SYSTEM, Intent.WEB, Intent.RUN_CODE,
+            Intent.APP_CONTROL, Intent.WINDOW, Intent.CLIPBOARD,
+            Intent.KEYBOARD, Intent.MEDIA, Intent.SCREENSHOT,
+            Intent.NOTIFICATION, Intent.BROWSER,
+        }
+        if intent in tool_intents:
+            return RouteResult(mode="tools", tools=[], is_multi_step=False)
+        if intent == Intent.REASON:
+            return RouteResult(mode="reason")
+        if intent == Intent.CODE:
+            return RouteResult(mode="code")
+        return RouteResult(mode="chat")
+
+    def classify_intent(self, user_input: str) -> Intent:
+        """Public API for intent classification (backward compatible).
+
+        Uses semantic routing if available, falls back to keyword heuristics.
+
+        Args:
+            user_input: The raw user message.
+
+        Returns:
+            An Intent enum value.
+        """
+        if self._router is not None:
+            route = self._router.route(user_input)
+            return self._route_to_intent(route)
+        return self._keyword_classify_intent(user_input)
+
+    @staticmethod
+    def _route_to_intent(route: RouteResult) -> Intent:
+        """Convert a RouteResult back to an Intent enum (for logging / compat).
+
+        Args:
+            route: The RouteResult from the SemanticRouter.
+
+        Returns:
+            Best-matching Intent enum value.
+        """
+        if route.mode == "reason":
+            return Intent.REASON
+        if route.mode == "code":
+            return Intent.CODE
+        if route.mode == "chat":
+            return Intent.CHAT
+        # mode == "tools" — guess intent from tool names
+        if route.tools:
+            first = route.tools[0]
+            _TOOL_INTENT_MAP = {
+                "read_file": Intent.FILE, "write_file": Intent.FILE,
+                "list_directory": Intent.FILE,
+                "web_search": Intent.WEB, "browse_url": Intent.BROWSER,
+                "browse_search": Intent.BROWSER, "browse_extract": Intent.BROWSER,
+                "browse_click": Intent.BROWSER, "browse_fill": Intent.BROWSER,
+                "browse_screenshot": Intent.BROWSER,
+                "run_code": Intent.RUN_CODE, "open_app": Intent.APP_CONTROL,
+                "system_info": Intent.SYSTEM, "monitor_system": Intent.SYSTEM,
+                "list_windows": Intent.WINDOW, "focus_window": Intent.WINDOW,
+                "read_clipboard": Intent.CLIPBOARD, "write_clipboard": Intent.CLIPBOARD,
+                "keyboard_type": Intent.KEYBOARD, "press_hotkey": Intent.KEYBOARD,
+                "play_pause_media": Intent.MEDIA, "set_volume": Intent.MEDIA,
+                "take_screenshot": Intent.SCREENSHOT,
+                "send_notification": Intent.NOTIFICATION,
+            }
+            return _TOOL_INTENT_MAP.get(first, Intent.UNKNOWN)
+        return Intent.UNKNOWN
+
+    def _keyword_classify_intent(self, user_input: str) -> Intent:
+        """Classify intent using keyword heuristics (V1 fallback).
+
+        Used when the SemanticRouter is not available (e.g. embedding
+        model not running).
 
         Args:
             user_input: The raw user message.
@@ -452,19 +606,18 @@ class Orchestrator:
     def _react_loop(
         self,
         user_input: str,
-        intent: Intent,
         history: list[dict],
     ) -> Generator[str, None, None]:
-        """Run the Reason → Act → Observe loop for tool-using tasks.
+        """Run the Reason → Act → Observe loop for tool-using tasks (fallback).
 
-        Iterates up to MAX_REACT_ITERATIONS times. On each iteration:
+        Used when the Planner is unavailable. Iterates up to
+        MAX_REACT_ITERATIONS times. On each iteration:
           - Ask the LLM whether a tool is needed (or a final answer is ready).
           - If tool call: execute the tool, collect the observation.
           - If final answer: stream it and return.
 
         Args:
             user_input: The original user request.
-            intent:     Classified intent (determines which tool subset to offer).
             history:    Current message history (includes the user turn).
 
         Yields:
