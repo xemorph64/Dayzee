@@ -25,7 +25,9 @@ Usage:
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 import time
 from typing import Generator, Optional
 
@@ -220,24 +222,19 @@ class Brain:
         if not raw or raw.lower() == "null":
             return None
 
-        # Strip markdown code fences if the model wraps JSON in them
-        if raw.startswith("```"):
-            lines = raw.splitlines()
-            raw = "\n".join(
-                ln for ln in lines if not ln.startswith("```")
-            ).strip()
+        parsed = self._parse_tool_call_response(raw, tools)
+        if parsed is not None:
+            return parsed
 
-        try:
-            parsed = json.loads(raw)
-        except json.JSONDecodeError:
-            logger.warning("call_tool(): model did not return valid JSON: {!r}", raw[:200])
-            return None
+        # Attempt JSON repair via a second LLM call
+        repaired = self._repair_tool_json(raw, tools, preset)
+        if repaired:
+            parsed = self._parse_tool_call_response(repaired, tools)
+            if parsed is not None:
+                return parsed
 
-        if not isinstance(parsed, dict) or "tool" not in parsed:
-            logger.warning("call_tool(): unexpected JSON shape: {!r}", parsed)
-            return None
-
-        return parsed
+        logger.warning("call_tool(): model did not return recoverable tool JSON: {!r}", raw[:200])
+        return None
 
     def count_tokens(self, text: str) -> int:
         """Estimate the token count for a string.
@@ -409,3 +406,156 @@ class Brain:
         models (e.g. qwen2.5-coder) results in an HTTP 400 from Ollama.
         """
         return "qwen3" in model_name.lower()
+
+    # ------------------------------------------------------------------
+    # Tool-call response parsing helpers
+    # ------------------------------------------------------------------
+
+    def _parse_tool_call_response(self, raw: str, tools: list[dict]) -> Optional[dict]:
+        """Parse a model tool-call response with multiple fallbacks.
+
+        Supports:
+        - Strict JSON object: {"tool": ..., "args": ...}
+        - JSON inside markdown code fences
+        - Embedded JSON object within surrounding text
+        - Python-style calls like: web_search("...")
+        """
+        text = raw.strip()
+        if not text or text.lower() == "null":
+            return None
+
+        # 1. Try direct JSON parse
+        parsed = self._try_parse_tool_json(text)
+        if parsed is not None:
+            return parsed
+
+        # 2. Strip markdown fences and retry
+        if text.startswith("```"):
+            lines = text.splitlines()
+            unfenced = "\n".join(ln for ln in lines if not ln.startswith("```"))
+            parsed = self._try_parse_tool_json(unfenced.strip())
+            if parsed is not None:
+                return parsed
+
+        # 3. Extract embedded JSON object from surrounding text
+        match = re.search(r"\{[\s\S]*\}", text)
+        if match:
+            parsed = self._try_parse_tool_json(match.group(0).strip())
+            if parsed is not None:
+                return parsed
+
+        # 4. Parse Python-style function calls
+        return self._parse_python_style_tool_call(text, tools)
+
+    @staticmethod
+    def _try_parse_tool_json(text: str) -> Optional[dict]:
+        """Parse a strict JSON tool-call object."""
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+
+        if not isinstance(payload, dict):
+            return None
+        if "tool" not in payload:
+            return None
+        if "args" not in payload or not isinstance(payload.get("args"), dict):
+            payload["args"] = {}
+        return payload
+
+    def _repair_tool_json(self, raw: str, tools: list[dict], preset: "ModelConfig") -> Optional[str]:
+        """Ask the model to convert malformed tool output into strict JSON."""
+        try:
+            repair_prompt = (
+                "Convert the following assistant output into ONE valid JSON object for a tool call. "
+                "Output only JSON in this exact shape: "
+                '{"tool": "<tool_name>", "args": {<key>: <value>}}. '
+                "If no tool call is intended, output null.\n\n"
+                f"Available tools:\n{json.dumps(tools, indent=2)}\n\n"
+                f"Assistant output to convert:\n{raw}"
+            )
+            messages = self._build_messages(
+                [{"role": "user", "content": repair_prompt}],
+                preset,
+            )
+            kwargs: dict = dict(
+                model=preset.name,
+                messages=messages,
+                stream=False,
+                options={"temperature": 0.0},
+            )
+            if self._supports_think(preset.name):
+                kwargs["think"] = False
+
+            repair_response = self._client.chat(**kwargs)  # type: ignore[call-overload]
+            return (repair_response.message.content or "").strip()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("call_tool(): JSON repair attempt failed: {}", exc)
+            return None
+
+    @staticmethod
+    def _parse_python_style_tool_call(text: str, tools: list[dict]) -> Optional[dict]:
+        """Parse Python-like tool calls into {tool, args}.
+
+        Example accepted forms:
+            web_search("query")
+            x = web_search("query")
+            open_app(app_name="notepad")
+        """
+        tool_map = {t.get("name"): t for t in tools}
+        if not tool_map:
+            return None
+
+        call_pattern = re.compile(r"(?P<name>[a-zA-Z_][a-zA-Z0-9_]*)\s*\((?P<args>[^\)]*)\)")
+
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if "=" in line and not line.startswith("{"):
+                parts = line.split("=", 1)
+                candidate = parts[1].strip()
+            else:
+                candidate = line
+
+            match = call_pattern.search(candidate)
+            if not match:
+                continue
+
+            tool_name = match.group("name")
+            if tool_name not in tool_map:
+                continue
+
+            arg_src = match.group("args")
+            try:
+                expr = ast.parse(f"{tool_name}({arg_src})", mode="eval")
+                call = expr.body
+                if not isinstance(call, ast.Call):
+                    continue
+            except Exception:  # noqa: BLE001
+                continue
+
+            schema = tool_map[tool_name].get("parameters", {})
+            properties = schema.get("properties", {})
+            param_names = list(properties.keys())
+
+            args: dict = {}
+            for idx, node in enumerate(call.args):
+                if idx >= len(param_names):
+                    break
+                try:
+                    args[param_names[idx]] = ast.literal_eval(node)
+                except Exception:  # noqa: BLE001
+                    args[param_names[idx]] = ast.unparse(node) if hasattr(ast, "unparse") else str(node)
+
+            for kw in call.keywords:
+                if not kw.arg:
+                    continue
+                try:
+                    args[kw.arg] = ast.literal_eval(kw.value)
+                except Exception:  # noqa: BLE001
+                    args[kw.arg] = ast.unparse(kw.value) if hasattr(ast, "unparse") else str(kw.value)
+
+            return {"tool": tool_name, "args": args}
+
+        return None

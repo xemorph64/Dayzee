@@ -238,9 +238,27 @@ class Orchestrator:
         if any(k in text for k in run_kw):
             return Intent.RUN_CODE
 
-        web_kw = ("search the web", "look up online", "find online", "google",
-                  "what is the latest", "current news", "search for")
+        web_kw = (
+            "search the web", "search web", "web search", "websearch",
+            "look up online", "find online", "google",
+            "what is the latest", "current news", "search for",
+            "find hackathons", "upcoming hackathons",
+        )
         if any(k in text for k in web_kw):
+            return Intent.WEB
+
+        # Compound workflow: search + save/write to notepad/clipboard.
+        # Route to tool loop via WEB so ReAct can chain multiple tool calls.
+        has_search_intent = any(k in text for k in (
+            "search", "websearch", "web search", "look up", "find online", "google"
+        ))
+        has_save_intent = any(k in text for k in (
+            "save", "write down", "put in", "copy"
+        ))
+        has_note_target = any(k in text for k in (
+            "notepad", "notes", "clipboard"
+        ))
+        if has_search_intent and has_save_intent and has_note_target:
             return Intent.WEB
 
         app_kw = ("open ", "launch ", "close ", "start ", "kill ")
