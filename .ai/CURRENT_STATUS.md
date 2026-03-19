@@ -1,9 +1,9 @@
 # Current Status
 > Update this after EVERY work session. ~5 minutes. Saves hours of re-explaining.
 
-**Date:** February 23, 2026 (Session 8)
-**Phase:** 5 — Rich Tool Ecosystem (partial)
-**Status: Phase 5 PARTIAL — Browser control ✅ | V3 programmatic tool calling foundation ✅ | Script-mode production hardened ✅ | Calendar/Email/Vision/Sub-agents pending**
+**Date:** February 25, 2026 (Session 9)
+**Phase:** 5 — Rich Tool Ecosystem (substantial)
+**Status: Phase 5 SUBSTANTIAL — Browser control ✅ | V3 4-stage orchestrator pipeline ✅ | Script-mode production hardened ✅ | Vision module 🔨 | Calendar/Email/Sub-agents pending**
 
 ---
 
@@ -216,7 +216,7 @@
 
 ## 🔨 In Progress
 
-None blocked. Script mode is now production-wired with config, batch permissions, and Understander signals.
+Vision Module — adding multimodal image understanding to Dayzee.
 
 Deferred items:
 - LangGraph migration (when `interrupt()` gates needed for complex workflows)
@@ -227,11 +227,11 @@ Deferred items:
 
 ## ⏳ Queue (Phase 5 remaining)
 
-1. Calendar integration (CalDAV / Google Calendar)
-2. Email (IMAP/SMTP)
-3. Vision module (screenshot understanding)
+1. ~~Vision module (screenshot understanding)~~ → **In Progress**
+2. Calendar integration (CalDAV / Google Calendar)
+3. Email (IMAP/SMTP)
 4. Sub-agent spawning
-5. Planner accepts UnderstandingResult (pass reformulated_query + tool_hints)
+5. ~~Planner accepts UnderstandingResult~~ → **Done (V3 pipeline)**
 
 ---
 
@@ -263,6 +263,7 @@ None.
 - *Feb 22 (S6): Phase 5 partial — 27 new tools (window mgmt, clipboard, keyboard/mouse, system monitor, screenshot, media control, notifications), 6 new Intent categories in orchestrator. Deps: pyautogui, pyperclip, Pillow, pywinauto, comtypes.*
 - *Feb 23 (S7): V3 orchestration design upgraded with programmatic tool calling mode. Implemented script_validator/tool_proxy/script_runner, added brain.generate_script(), orchestrator script branch + retry/fallback, tool stub export, and passing test suite (17/17).*
 - *Feb 23 (S8): Script-mode production hardening. ScriptModeConfig (8 fields) in config.py + dayzee.yaml. Config threaded into ScriptRunner/Validator/Brain/Orchestrator. Batch permission UX for HIGH-tier tools (pre_scan + batch_confirm + pre-approved bypass). Understander wired into orchestrator (complexity-based script-mode decision). 35/35 tests passing.*
+- *Feb 23 (S8 cont): V3 Orchestrator 4-stage pipeline complete. understand.py (10/10), planner.py V3 (4/4), executor.py (5/5), orchestrator.py V3 (8/8 integration tests). Full pipeline: Understand→Plan→Execute→Respond with fast paths for conversation/code/reason.*
 
 ---
 

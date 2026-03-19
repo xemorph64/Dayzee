@@ -1,6 +1,6 @@
 # Dayzee — Master Project Context
 > Feed this file to ANY new AI conversation. ~3K tokens. Replaces 100K+ of chat history.
-> **Last updated:** February 23, 2026 | **Phase:** 5 — Rich Tool Ecosystem (partial) + V3 script-mode production-hardened | Phase 1–4 ✅ COMPLETE
+> **Last updated:** February 25, 2026 | **Phase:** 5 — Rich Tool Ecosystem (substantial) + V3 4-stage orchestrator pipeline ✅ | Phase 1–4 ✅ COMPLETE
 
 ---
 
@@ -82,7 +82,11 @@ ollama.chat(model="qwen3:8b", ..., think=True)   # reasoning tasks only
 ```
 core/config.py          ← IMPLEMENTED — DayzeeConfig, ScriptModeConfig, load_config(), save_config()
 core/brain.py           ← IMPLEMENTED — chat(), think(), call_tool(), generate_script(), trim_history(), model fallback
-core/orchestrator.py    ← IMPLEMENTED — semantic routing + planner + fallback ReAct + script-mode branch + Understander integration
+core/understand.py      ← IMPLEMENTED — Stage 1: intent/entity classification (15 few-shot, JSON output)
+core/planner.py         ← IMPLEMENTED — Stage 2: V3 focused planning (schema filtering 41→2-5)
+core/executor.py        ← IMPLEMENTED — Stage 3: Act/Observe/Reflect with error classification + retry
+core/orchestrator.py    ← IMPLEMENTED — V3 4-stage pipeline dispatcher + fast paths + script-mode + ReAct fallback
+core/semantic_router.py ← IMPLEMENTED — embedding-based fast-path signal (nomic-embed-text)
 core/script_validator.py← IMPLEMENTED — AST safety checks for generated scripts
 core/tool_proxy.py      ← IMPLEMENTED — sandboxed tool proxy generation + typed tool stubs
 core/script_runner.py   ← IMPLEMENTED — restricted script execution + timeout + output capture
